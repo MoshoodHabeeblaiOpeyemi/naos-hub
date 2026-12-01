@@ -80,9 +80,9 @@ export default function PastExecutives() {
                 )}
                 <h3 className="mt-4 text-sm font-bold text-naos-green">{person.position}</h3>
                 <p className="mt-1 text-sm font-medium text-naos-text">{person.name}</p>
-                {(person.department || person.level) && (
+                {(person.dept || person.department || person.level) && (
                   <p className="mt-1 text-xs uppercase tracking-wide text-naos-text/50">
-                    {[person.department, person.level && `${person.level} Level`]
+                    {[person.dept || person.department, person.level && `${person.level} Level`]
                       .filter(Boolean).join(' · ')}
                   </p>
                 )}

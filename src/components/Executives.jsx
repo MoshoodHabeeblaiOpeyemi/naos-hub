@@ -87,9 +87,9 @@ export default function Executives() {
                 )}
                 <h3 className="mt-4 text-base font-bold text-naos-green">{person.position}</h3>
                 <p className="mt-1 text-sm font-medium text-naos-text">{person.name}</p>
-                {(person.department || person.level) && (
+                {(person.dept || person.department || person.level) && (
                   <p className="mt-2 text-xs uppercase tracking-wide text-naos-text/55">
-                    {[person.department, person.level && `${person.level} Level`]
+                    {[person.dept || person.department, person.level && `${person.level} Level`]
                       .filter(Boolean).join(' · ')}
                   </p>
                 )}

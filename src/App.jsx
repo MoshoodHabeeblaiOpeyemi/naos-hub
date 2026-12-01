@@ -76,8 +76,8 @@ function AppContent() {
   }, []);
 
   const role    = (userProfile?.role || 'member').toLowerCase();
-  // Only pro1 and pro2 have admin access
-  const isAdmin = role === 'pro1' || role === 'pro2';
+  // Only pro1, pro2, and president have admin access
+  const isAdmin = role === 'pro1' || role === 'pro2' || role === 'president';
 
   if (authLoading) {
     return (
@@ -136,13 +136,13 @@ function AppContent() {
             }
           />
 
-{/* ── Gallery (login + verified, PROs can upload) ── */}
+          {/* ── Gallery (login + verified, PROs can upload) ── */}
           <Route
             path="/gallery"
             element={
               <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
                 setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
-                <Gallery />
+                <Gallery userProfile={userProfile} />
               </VerifiedRoute>
             }
           />

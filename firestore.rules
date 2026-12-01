@@ -41,17 +41,11 @@ rules_version = '2';
 //   - authorEmail: string or null (optional, max 100 chars) - Cached email
 //   - likes: list (optional, max 10000 items) - Array of UIDs who liked the post
 //   - taggedUserIds: list (optional, max 100 items) - Array of tagged member UIDs
+//   - pollQuestion: string (optional, max 200 chars) - Poll question
+//   - pollOptions: list (optional, max 10 items) - Poll option strings
+//   - pollVotes: map (optional) - Map of { [uid]: optionIndex }
 //   - createdAt: string (optional, max 50 chars, immutable) - Post creation ISO timestamp
 //
-match /posts {
-  // Delete: post author or admin (pro1, pro2, president) can delete their own posts
-  allow delete: if isAuthenticated() &&
-    (request.auth.uid == resource.data.authorUid ||
-      resource.data.authorRole === 'pro1' ||
-      resource.data.authorRole === 'pro2' ||
-      resource.data.authorRole === 'president');
-}
-
 // Subcollection: posts/{postId}/comments
 // Document ID: {commentId} (auto-generated)
 // Fields:
@@ -205,7 +199,12 @@ service cloud.firestore {
 
     function isValidPost(data) {
       return (
-        ('body' in data && isValidString(data.body, 1, 500)) &&
+        ('body' in data && data.body is string && data.body.size() <= 500) &&
+        (
+          data.body.size() > 0 ||
+          ('imageUrl' in data && data.imageUrl is string && data.imageUrl.size() > 0) ||
+          ('pollOptions' in data && data.pollOptions is list && data.pollOptions.size() >= 2)
+        ) &&
         ('authorUid' in data && isValidString(data.authorUid, 1, 128)) &&
         isValidOptionalString(data, 'title', 0, 150) &&
         isValidOptionalString(data, 'imageUrl', 0, 1000) &&
@@ -214,6 +213,9 @@ service cloud.firestore {
         isValidOptionalString(data, 'authorEmail', 0, 100) &&
         isValidOptionalString(data, 'authorRole', 0, 50) &&
         isValidOptionalString(data, 'createdAt', 0, 50) &&
+        isValidOptionalString(data, 'pollQuestion', 0, 200) &&
+        (!('pollOptions' in data) || isValidList(data.pollOptions, 10)) &&
+        (!('pollVotes' in data) || (data.pollVotes is map)) &&
         (!('likes' in data) || isValidList(data.likes, 10000)) &&
         (!('taggedUserIds' in data) || isValidList(data.taggedUserIds, 100))
       );
@@ -254,6 +256,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'location', 0, 200) &&
         isValidOptionalString(data, 'description', 0, 1000) &&
         isValidOptionalString(data, 'kind', 0, 50) &&
+        isValidOptionalString(data, 'photo', 0, 1000) &&
         isValidOptionalString(data, 'createdAt', 0, 50) &&
         isValidOptionalString(data, 'createdBy', 0, 128)
       );
@@ -354,18 +357,16 @@ service cloud.firestore {
       // Read: Only verified members and admins can view community posts
       allow read: if isVerified();
 
-      // Create: Verified members authoring their own post with body <= 500
+      // Create: Verified members authoring their own post (text <= 500, image, or poll)
       allow create: if isVerified() &&
         request.auth.uid == request.resource.data.authorUid &&
-        request.resource.data.body is string &&
-        request.resource.data.body.size() > 0 &&
-        request.resource.data.body.size() <= 500 &&
         isValidPost(request.resource.data);
 
       // Update:
       // 1. Admins can update any post
       // 2. Verified authors can update their own post (authorUid and createdAt immutable)
       // 3. Verified members can toggle their like (only 'likes' array modified)
+      // 4. Verified members can cast their poll vote (only their own UID key in 'pollVotes')
       allow update: if (
         (isAdmin() && isValidPost(request.resource.data)) ||
         (
@@ -379,6 +380,13 @@ service cloud.firestore {
           isVerified() &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) &&
           (!('likes' in request.resource.data) || isValidList(request.resource.data.likes, 10000))
+        ) ||
+        (
+          isVerified() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pollVotes']) &&
+          request.resource.data.pollVotes is map &&
+          request.resource.data.pollVotes.diff(resource.data.get('pollVotes', {})).affectedKeys().hasOnly([request.auth.uid]) &&
+          (request.resource.data.pollVotes[request.auth.uid] is int)
         )
       );
 

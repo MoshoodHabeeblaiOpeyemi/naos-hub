@@ -10,28 +10,14 @@ import {
 import ImageUploader from "./ImageUploader.jsx";
 
 // Firestore collection the gallery reads from / writes to.
-// NOTE: 'events' is shared with your Events page, so every uploaded photo also
-// shows up there as a fake "event". Point this at a dedicated collection
-// (e.g. 'gallery') once you've added a Firestore rule for it.
 const GALLERY_COLLECTION = "events";
 
 const UPLOADER_ROLES = ["pro1", "pro2", "president"];
 
-/**
- * Accepts whatever ImageUploader hands back — a File/Blob or a data-URL string —
- * and returns { payload, name } ready to append to FormData.
- */
-function normalizeImage(input) {
-  if (typeof input === "string") {
-    const base64 = input.includes(",") ? input.split(",")[1] : input;
-    return { payload: base64, name: "Event Photo" };
-  }
-  return { payload: input, name: input?.name || "Event Photo" };
-}
-
 export default function Gallery({ userProfile }) {
   const [events, setEvents] = useState([]);
-  const [isUploading, setIsUploading] = useState(false);
+  const [photoTitle, setPhotoTitle] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
   const currentUserId = auth?.currentUser?.uid;
@@ -64,59 +50,35 @@ export default function Gallery({ userProfile }) {
     return () => unsubscribe();
   }, []);
 
-  const handleUpload = async (input) => {
-    if (!input || isUploading) return;
+  const handleImageUploaded = async (imageUrl, fileName) => {
+    if (!imageUrl || isSaving) return;
 
     if (!db || !currentUserId) {
       setError("Please sign in to upload photos.");
       return;
     }
 
-    const imgbbApiKey = import.meta.env.VITE_IMGBB_API_KEY;
-    if (!imgbbApiKey) {
-      setError("Image hosting key is missing (VITE_IMGBB_API_KEY).");
-      return;
-    }
-
-    setIsUploading(true);
+    setIsSaving(true);
     setError("");
 
     try {
-      const { payload, name } = normalizeImage(input);
-
-      // ImgBB wants multipart/form-data — NOT a JSON body.
-      const formData = new FormData();
-      formData.append("image", payload);
-
-      const response = await fetch(
-        "https://api.imgbb.com/1/upload?key=" + encodeURIComponent(imgbbApiKey),
-        { method: "POST", body: formData },
-      );
-
-      const data = await response.json();
-
-      if (!response.ok || !data?.success || !data?.data?.url) {
-        const reason =
-          typeof data?.error === "string" ? data.error : data?.error?.message;
-        throw new Error(reason || "ImgBB upload failed");
-      }
-
       await addDoc(collection(db, GALLERY_COLLECTION), {
-        title: name,
+        title: photoTitle.trim() || fileName || "Event Photo",
         date: new Date().toISOString().split("T")[0],
         time: "",
         location: "",
         description: "Event photo uploaded by " + (userProfile?.name || "PRO"),
         kind: "general",
-        photo: data.data.url,
+        photo: imageUrl,
         createdBy: currentUserId,
         createdAt: new Date().toISOString(),
       });
+      setPhotoTitle("");
     } catch (err) {
-      console.error("Gallery upload error:", err);
-      setError(err instanceof Error ? err.message : "Failed to upload");
+      console.error("Gallery save error:", err);
+      setError(err instanceof Error ? err.message : "Failed to save photo");
     } finally {
-      setIsUploading(false);
+      setIsSaving(false);
     }
   };
 
@@ -130,18 +92,36 @@ export default function Gallery({ userProfile }) {
           Verified Members Gallery
         </h1>
 
-        {/* Upload section for PROs */}
+        {/* Upload section for PROs & President */}
         {canUpload && (
           <div className="mb-6 rounded-lg border border-naos-gray/40 bg-white p-6">
             <h2 className="text-lg font-bold text-naos-dark mb-4">
               Upload Event Photo
             </h2>
-            <ImageUploader onImageUploaded={handleUpload} />
+            <div className="mb-4">
+              <label
+                htmlFor="gallery-photo-title"
+                className="block text-xs font-semibold uppercase text-naos-text mb-1"
+              >
+                Photo Title / Caption
+              </label>
+              <input
+                id="gallery-photo-title"
+                type="text"
+                value={photoTitle}
+                onChange={(e) => setPhotoTitle(e.target.value)}
+                placeholder="e.g. NAOS Annual Congress 2026"
+                maxLength={150}
+                className="w-full border border-naos-gray rounded-md px-3.5 py-2 text-sm text-naos-dark focus:outline-none focus:ring-2 focus:ring-naos-green focus:border-transparent transition"
+              />
+            </div>
 
-            {isUploading && (
+            <ImageUploader onImageUploaded={handleImageUploaded} />
+
+            {isSaving && (
               <div className="mt-3 flex items-center gap-2 text-sm text-naos-green">
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-naos-green border-t-transparent" />
-                Uploading photo…
+                Saving photo to gallery…
               </div>
             )}
 
@@ -151,7 +131,7 @@ export default function Gallery({ userProfile }) {
               </div>
             )}
 
-            <p className="mt-2 text-sm text-naos-gray">
+            <p className="mt-2 text-xs text-naos-text/70">
               Images will appear in the gallery for all verified members.
             </p>
           </div>
@@ -181,7 +161,7 @@ export default function Gallery({ userProfile }) {
                   <h3 className="font-medium text-naos-dark line-clamp-2">
                     {event.title || "Untitled"}
                   </h3>
-                  <p className="text-xs text-naos-gray mt-1">
+                  <p className="text-xs text-naos-text/60 mt-1">
                     {event.date
                       ? new Date(event.date).toLocaleDateString("en-GB", {
                           weekday: "long",
@@ -199,7 +179,7 @@ export default function Gallery({ userProfile }) {
             <div className="mx-auto mb-3 h-12 w-12 rounded-full bg-naos-green/10 text-naos-green flex items-center justify-center text-xl">
               📸
             </div>
-            <p className="text-sm text-naos-gray">
+            <p className="text-sm text-naos-text/70">
               No photos in the gallery yet.
             </p>
           </div>

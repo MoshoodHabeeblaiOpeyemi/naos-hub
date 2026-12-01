@@ -11,7 +11,7 @@ export default function RulesPage() {
     {
       id: 2,
       title: 'Relevant Content',
-      content: 'Posts should be relevant to the NAOS community and University of Ilurin students. Spam and unrelated promotions will be removed.'
+      content: 'Posts should be relevant to the NAOS community and University of Ilorin students. Spam and unrelated promotions will be removed.'
     },
     {
       id: 3,

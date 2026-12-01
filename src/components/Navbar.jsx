@@ -152,6 +152,24 @@ export default function Navbar({ setShowAuth, isLoggedIn, setIsLoggedIn, userPro
                   Dashboard
                 </Link>
 
+                <Link
+                  to="/gallery"
+                  className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                    isCurrent('/gallery') ? 'text-naos-gold bg-white/10' : 'text-white/90 hover:text-naos-gold hover:bg-white/10'
+                  }`}
+                >
+                  Gallery
+                </Link>
+
+                <Link
+                  to="/rules"
+                  className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                    isCurrent('/rules') ? 'text-naos-gold bg-white/10' : 'text-white/90 hover:text-naos-gold hover:bg-white/10'
+                  }`}
+                >
+                  Rules
+                </Link>
+
                 {isAdmin && (
                   <Link
                     to="/admin"
@@ -225,6 +243,16 @@ export default function Navbar({ setShowAuth, isLoggedIn, setIsLoggedIn, userPro
                   }`}
                 >
                   Dashboard
+                </Link>
+
+                <Link
+                  to="/gallery"
+                  onClick={() => setOpen(false)}
+                  className={`block rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                    isCurrent('/gallery') ? 'text-naos-gold bg-white/10' : 'text-white/90 hover:bg-white/10 hover:text-naos-gold'
+                  }`}
+                >
+                  Gallery
                 </Link>
 
                 {isAdmin && (

@@ -20,8 +20,7 @@ import {
 } from "../utils/notifications.js";
 
 // Roles allowed to delete ANY post (authors can always delete their own).
-// Add 'president' here if you want them to moderate too.
-const MODERATOR_ROLES = ["pro1", "pro2"];
+const MODERATOR_ROLES = ["pro1", "pro2", "president"];
 
 const MAX_POLL_OPTIONS = 4;
 const MIN_POLL_OPTIONS = 2;

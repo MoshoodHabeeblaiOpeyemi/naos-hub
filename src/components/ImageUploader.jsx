@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 
 /**
  * ImageUploader - Reusable component for uploading images to ImgBB
@@ -10,19 +10,32 @@ export default function ImageUploader({ onImageUploaded, initialImage = '' }) {
   const [displayImage, setDisplayImage] = useState(initialImage);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState('');
+  const [uploadedSuccess, setUploadedSuccess] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const selectFile = (selectedFile) => {
+    if (!selectedFile) return;
+    if (!selectedFile.type.startsWith('image/')) {
+      setError('Please select a valid image file.');
+      return;
+    }
+    setFile(selectedFile);
+    setUploadedSuccess(false);
+    const reader = new FileReader();
+    reader.readAsDataURL(selectedFile);
+    reader.onload = () => {
+      setDisplayImage(reader.result);
+    };
+    setError('');
+  };
 
   const handleFileChange = (e) => {
-    const selectedFile = e.target.files[0];
-    if (selectedFile) {
-      setFile(selectedFile);
-      // Preview the image
-      const reader = new FileReader();
-      reader.readAsDataURL(selectedFile);
-      reader.onload = () => {
-        setDisplayImage(reader.result);
-      };
-      setError('');
-    }
+    selectFile(e.target.files?.[0]);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    selectFile(e.dataTransfer.files?.[0]);
   };
 
   const uploadImage = async () => {
@@ -31,46 +44,53 @@ export default function ImageUploader({ onImageUploaded, initialImage = '' }) {
       return;
     }
 
+    const imgbbApiKey = import.meta.env.VITE_IMGBB_API_KEY;
+    if (!imgbbApiKey) {
+      setError('Image hosting key is missing (VITE_IMGBB_API_KEY).');
+      return;
+    }
+
     setIsUploading(true);
     setError('');
+    setUploadedSuccess(false);
 
     try {
-      // Convert image to base64
       const base64String = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.readAsDataURL(file);
         reader.onload = () => {
           const dataUrl = reader.result;
-          // Extract just the base64 part after the comma
-          const base64 = dataUrl.split(',')[1];
+          const base64 = typeof dataUrl === 'string' && dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
           resolve(base64);
         };
-        reader.onerror = (error) => reject(error);
+        reader.onerror = (err) => reject(err);
       });
 
-      // POST to ImgBB API
-      const imgbbApiKey = import.meta.env.VITE_IMGBB_API_KEY;
-      const response = await fetch('https://api.imgbb.com/1/upload', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          key: imgbbApiKey,
-          image: base64String,
-        }),
-      });
+      const formData = new FormData();
+      formData.append('image', base64String);
+
+      const response = await fetch(
+        'https://api.imgbb.com/1/upload?key=' + encodeURIComponent(imgbbApiKey),
+        { method: 'POST', body: formData }
+      );
 
       const data = await response.json();
 
-      if (data.status !== 200) {
-        throw new Error(data.error || 'ImgBB upload failed');
+      if (!response.ok || !data?.success || !data?.data?.url) {
+        const reason =
+          typeof data?.error === 'string' ? data.error : data?.error?.message;
+        throw new Error(reason || 'ImgBB upload failed');
       }
 
-      // Return the image URL via callback
-      onImageUploaded(data.data.url);
+      if (onImageUploaded) {
+        await onImageUploaded(data.data.url, file.name);
+      }
       setDisplayImage(data.data.url);
       setFile(null);
+      setUploadedSuccess(true);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     } catch (err) {
       console.error('Image upload error:', err);
       setError(err instanceof Error ? err.message : 'Failed to upload image');
@@ -86,13 +106,18 @@ export default function ImageUploader({ onImageUploaded, initialImage = '' }) {
         <img
           src={displayImage}
           alt="Preview"
-          className="max-w-full rounded-md h-40 object-cover"
+          className="max-w-full rounded-md h-40 object-cover border border-naos-gray/40"
         />
       )}
 
-      {/* File input */}
-      <div className="border-2 border-naos-gray/50 rounded-md p-4 cursor-pointer hover:border-naos-green transition-colors">
+      {/* Clickable + draggable file input */}
+      <label
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={handleDrop}
+        className="block border-2 border-dashed border-naos-gray rounded-md p-5 cursor-pointer hover:border-naos-green transition-colors text-center bg-naos-gray/20"
+      >
         <input
+          ref={fileInputRef}
           type="file"
           accept="image/*"
           onChange={handleFileChange}
@@ -100,17 +125,24 @@ export default function ImageUploader({ onImageUploaded, initialImage = '' }) {
         />
         <div className="flex flex-col items-center gap-2">
           <svg
-            className="h-6 w-6 text-naos-gray/60"
+            className="h-7 w-7 text-naos-green"
+            fill="none"
             viewBox="0 0 24 24"
-            fill="currentColor"
+            stroke="currentColor"
+            strokeWidth="2"
           >
             <path
-              d="M19 14c0 1-1 2-2 2H7v2H5v2H4v-2H2v2H1v-1h1v1h3v-1h1v1h3v-4h-2v4zM21 5c0-1.1-.9-2-2-2h-4c0 1 .9 2 2 2h4c-1 0-2-.9-2-2V3c0-1.1.9-2 2-2h4c1 0 2 .9 2 2v2zM7 6h2v2H7V6zm0 8h2v2H7v-2zm5-3h1v9h-1V6zM7 3h2v2H7V3zm0 12h2v2H7v-2z"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
             />
           </svg>
-          <span className="text-sm text-naos-text">Click to upload or drag image</span>
+          <span className="text-sm font-medium text-naos-dark">
+            {file ? file.name : 'Click to select or drag an image'}
+          </span>
+          <span className="text-xs text-naos-text/60">PNG, JPG, WebP</span>
         </div>
-      </div>
+      </label>
 
       {/* Error message */}
       {error && (
@@ -118,18 +150,20 @@ export default function ImageUploader({ onImageUploaded, initialImage = '' }) {
       )}
 
       {/* Upload button */}
-      {file && !isUploading && (
+      {file && (
         <button
+          type="button"
           onClick={uploadImage}
-          className="mt-2 rounded-md bg-naos-green px-4 py-2 text-sm font-bold text-white transition hover:bg-naos-dark shadow-xs"
+          disabled={isUploading}
+          className="mt-2 rounded-md bg-naos-green px-4 py-2 text-sm font-bold text-white transition hover:bg-naos-dark shadow-xs disabled:opacity-50 cursor-pointer"
         >
           {isUploading ? 'Uploading...' : 'Upload Image'}
         </button>
       )}
 
       {/* Success message */}
-      {displayImage && !file && (
-        <p className="text-sm text-naos-green">Image uploaded successfully!</p>
+      {uploadedSuccess && !file && (
+        <p className="text-sm font-medium text-naos-green">Image uploaded successfully!</p>
       )}
     </div>
   );
