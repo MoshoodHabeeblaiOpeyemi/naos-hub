@@ -7,6 +7,7 @@ import {
 import { Link } from 'react-router-dom';
 import ConfirmModal from './ConfirmModal.jsx';
 import MentionTextarea from './MentionTextarea.jsx';
+import ImageUploader from './ImageUploader.jsx';
 import { formatEventDate, formatEventTime } from '../data/events.js';
 import { notifyTaggedUsers } from '../utils/notifications.js';
 
@@ -78,7 +79,7 @@ export default function AdminDashboard({ userProfile }) {
   // ── Event state ──
   const [events, setEvents]         = useState([]);
   const [fetchingEvents, setFetchingEvents] = useState(false);
-  const [eventForm, setEventForm]   = useState({ title: '', date: '', time: '', location: '', description: '', kind: 'general' });
+  const [eventForm, setEventForm]   = useState({ title: '', date: '', time: '', location: '', description: '', kind: 'general', photo: '' });
   const [savingEvent, setSavingEvent] = useState(false);
   const [deletingEventId, setDeletingEventId] = useState(null);
   const [confirmDeleteEvent, setConfirmDeleteEvent] = useState(null);
@@ -192,8 +193,10 @@ export default function AdminDashboard({ userProfile }) {
         authorEmail: auth?.currentUser?.email || null,
         authorName: userProfile?.name || auth?.currentUser?.email || 'Executive Officer',
         authorUsername: userProfile?.username || '',
+        authorPhotoURL: userProfile?.photoURL || null,
         authorRole: role,
         likes: [],
+        commentCount: 0,
         taggedUserIds: taggedUids || [],
         createdAt: new Date().toISOString(),
       });
@@ -265,10 +268,11 @@ export default function AdminDashboard({ userProfile }) {
         title: eventForm.title.trim(), date: eventForm.date,
         time: eventForm.time || null, location: eventForm.location.trim() || null,
         description: eventForm.description.trim() || null, kind: eventForm.kind || 'general',
+        photo: eventForm.photo.trim() || null,
         createdAt: new Date().toISOString(), createdBy: auth?.currentUser?.uid || null,
       });
       setMessage({ type: 'success', text: `Event "${eventForm.title.trim()}" published to homepage.` });
-      setEventForm({ title: '', date: '', time: '', location: '', description: '', kind: 'general' });
+      setEventForm({ title: '', date: '', time: '', location: '', description: '', kind: 'general', photo: '' });
     } catch (err) {
       setMessage({ type: 'error', text: err.message || 'Failed to save event.' });
     } finally { setSavingEvent(false); }
@@ -449,8 +453,13 @@ export default function AdminDashboard({ userProfile }) {
                     <input id="post-title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="e.g. Official Communiqué" className={field} />
                   </div>
                   <div>
-                    <label htmlFor="post-image" className="block text-xs font-semibold uppercase text-naos-text mb-1">Image URL <span className="text-naos-text/50 font-normal lowercase">(optional)</span></label>
-                    <input id="post-image" type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://..." className={field} />
+                    <label className="block text-xs font-semibold uppercase text-naos-text mb-1">Attach Image <span className="text-naos-text/50 font-normal lowercase">(optional)</span></label>
+                    <ImageUploader
+                      value={imageUrl}
+                      onImageUploaded={(url) => setImageUrl(url)}
+                      label="Choose Post Photo from Gallery"
+                      compact
+                    />
                   </div>
                   <div>
                     <label htmlFor="post-body" className="block text-xs font-semibold uppercase text-naos-text mb-1">Post Body <span className="text-red-500">*</span></label>
@@ -585,8 +594,17 @@ export default function AdminDashboard({ userProfile }) {
                     <label htmlFor="ev-desc" className="block text-xs font-semibold uppercase text-naos-text mb-1">Description</label>
                     <textarea id="ev-desc" rows="3" value={eventForm.description} onChange={(e) => setEventForm((p) => ({ ...p, description: e.target.value }))} placeholder="Brief summary…" className={`${field} resize-y`} />
                   </div>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase text-naos-text mb-1">Event Banner Photo <span className="text-naos-text/50 font-normal lowercase">(optional)</span></label>
+                    <ImageUploader
+                      value={eventForm.photo}
+                      onImageUploaded={(url) => setEventForm((p) => ({ ...p, photo: url }))}
+                      label="Choose Event Photo from Gallery"
+                      compact
+                    />
+                  </div>
                   <div className="pt-2 flex justify-end gap-3">
-                    <button type="button" onClick={() => setEventForm({ title: '', date: '', time: '', location: '', description: '', kind: 'general' })} className="px-4 py-2 text-sm text-naos-text hover:text-naos-dark">Clear</button>
+                    <button type="button" onClick={() => setEventForm({ title: '', date: '', time: '', location: '', description: '', kind: 'general', photo: '' })} className="px-4 py-2 text-sm text-naos-text hover:text-naos-dark">Clear</button>
                     <button type="submit" disabled={savingEvent} className="inline-flex items-center gap-2 rounded-md bg-naos-green px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-naos-dark disabled:opacity-50 cursor-pointer">
                       {savingEvent ? <><div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> Saving…</> : 'Create Event'}
                     </button>
@@ -657,10 +675,15 @@ export default function AdminDashboard({ userProfile }) {
                       <input type="text" value={execForm.dept} onChange={(e) => setExecForm((p) => ({ ...p, dept: e.target.value }))} placeholder="e.g. Computer Science" className={field} />
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                     <div>
-                      <label className="block text-xs font-semibold uppercase text-naos-text mb-1">Photo URL</label>
-                      <input type="url" value={execForm.photo} onChange={(e) => setExecForm((p) => ({ ...p, photo: e.target.value }))} placeholder="https://..." className={field} />
+                      <label className="block text-xs font-semibold uppercase text-naos-text mb-1">Portrait Photo</label>
+                      <ImageUploader
+                        value={execForm.photo}
+                        onImageUploaded={(url) => setExecForm((p) => ({ ...p, photo: url }))}
+                        label="Choose Portrait from Gallery"
+                        compact
+                      />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold uppercase text-naos-text mb-1">Display Order</label>

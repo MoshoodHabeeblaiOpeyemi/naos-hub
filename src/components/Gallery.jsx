@@ -17,6 +17,7 @@ const UPLOADER_ROLES = ["pro1", "pro2", "president"];
 export default function Gallery({ userProfile }) {
   const [events, setEvents] = useState([]);
   const [photoTitle, setPhotoTitle] = useState("");
+  const [uploadedUrl, setUploadedUrl] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -74,6 +75,7 @@ export default function Gallery({ userProfile }) {
         createdAt: new Date().toISOString(),
       });
       setPhotoTitle("");
+      setUploadedUrl("");
     } catch (err) {
       console.error("Gallery save error:", err);
       setError(err instanceof Error ? err.message : "Failed to save photo");
@@ -116,7 +118,14 @@ export default function Gallery({ userProfile }) {
               />
             </div>
 
-            <ImageUploader onImageUploaded={handleImageUploaded} />
+            <ImageUploader
+              value={uploadedUrl}
+              onImageUploaded={(url, fileName) => {
+                setUploadedUrl(url);
+                if (url) handleImageUploaded(url, fileName);
+              }}
+              label="Select Event Photo from Gallery"
+            />
 
             {isSaving && (
               <div className="mt-3 flex items-center gap-2 text-sm text-naos-green">
