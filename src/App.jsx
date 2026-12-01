@@ -11,6 +11,9 @@ import Register from './components/Register.jsx';
 import PaywallScreen from './components/PaywallScreen.jsx';
 import RulesPage from './components/RulesPage.jsx';
 import Gallery from './components/Gallery.jsx';
+import Directory from './components/Directory.jsx';
+import Attendance from './components/Attendance.jsx';
+import PublicProfile from './components/PublicProfile.jsx';
 import { auth, db } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
@@ -157,6 +160,31 @@ function AppContent() {
               </VerifiedRoute>
             }
           />
+
+          {/* ── Attendance (login + verified) ── */}
+          <Route
+            path="/attendance"
+            element={
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+                setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
+                <Attendance userProfile={userProfile} />
+              </VerifiedRoute>
+            }
+          />
+
+          {/* ── Member Directory (login + verified) ── */}
+          <Route
+            path="/directory"
+            element={
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+                setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
+                <Directory />
+              </VerifiedRoute>
+            }
+          />
+
+          {/* ── Public Profile (accessible to everyone; posts visible to verified) ── */}
+          <Route path="/profile/:username" element={<PublicProfile userProfile={userProfile} />} />
 
           {/* ── Admin (login + verified + PRO 1/2 only) ── */}
           <Route
