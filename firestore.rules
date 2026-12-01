@@ -26,6 +26,7 @@ rules_version = '2';
 //   - paidAt: string (optional, max 50 chars) - ISO timestamp of payment
 //   - createdAt: string (optional, max 50 chars, immutable) - Account creation timestamp
 //   - updatedAt: string (optional, max 50 chars) - Last settings update timestamp
+//   - bio: string (optional, max 200 chars) - Short profile bio
 //   - fcmTokens: list (optional, max 50 items) - Push notification FCM registration tokens
 //   - notificationsEnabled: bool (optional) - Push notification toggle
 //   - lastTokenUpdate: string (optional, max 50 chars) - Timestamp of token update
@@ -66,7 +67,7 @@ rules_version = '2';
 // Fields:
 //   - recipientUid: string (required, max 128 chars) - Member receiving the notification
 //   - senderUid: string (required, max 128 chars) - Member triggering the notification
-//   - type: string (required, 'tag' | 'like' | 'comment') - Type of notification
+//   - type: string (required, 'tag' | 'like' | 'comment' | 'reply' | 'announcement') - Type of notification
 //   - message: string (required, 1-500 chars) - Notification display text
 //   - read: bool (required) - Read status (only recipient can update)
 //   - senderName: string (optional, max 100 chars)
@@ -178,7 +179,9 @@ service cloud.firestore {
     function isValidUser(data) {
       return (
         ('name' in data && isValidString(data.name, 1, 100)) &&
-        ('username' in data && data.username is string && data.username.matches('^[a-z0-9_]{3,20}$')) &&
+        // username is optional — users registered before the Settings feature may not have one
+        (!('username' in data) || data.username == null ||
+          (data.username is string && data.username.matches('^[a-z0-9_]{3,20}$'))) &&
         (!('role' in data) || (data.role is string && data.role in [
           'member', 'president', 'pro1', 'pro2', 'vp', 'gen_sec', 'fin_sec', 'treasurer', 'welfare', 'social_sec'
         ])) &&
@@ -190,6 +193,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'lga', 0, 50) &&
         isValidOptionalString(data, 'phone', 0, 30) &&
         isValidOptionalString(data, 'email', 0, 100) &&
+        isValidOptionalString(data, 'bio', 0, 200) &&
         isValidOptionalString(data, 'paymentReference', 0, 100) &&
         isValidOptionalString(data, 'paidAt', 0, 50) &&
         isValidOptionalString(data, 'createdAt', 0, 50) &&
@@ -248,7 +252,7 @@ service cloud.firestore {
       return (
         ('recipientUid' in data && isValidString(data.recipientUid, 1, 128)) &&
         ('senderUid' in data && isValidString(data.senderUid, 1, 128)) &&
-        ('type' in data && data.type in ['tag', 'like', 'comment']) &&
+        ('type' in data && data.type in ['tag', 'like', 'comment', 'reply', 'announcement']) &&
         ('message' in data && isValidString(data.message, 1, 500)) &&
         ('read' in data && data.read is bool) &&
         isValidOptionalString(data, 'senderName', 0, 100) &&
@@ -419,9 +423,6 @@ service cloud.firestore {
         // Create: Verified member authoring the comment
         allow create: if isVerified() &&
           request.auth.uid == request.resource.data.authorUid &&
-          request.resource.data.text is string &&
-          request.resource.data.text.size() > 0 &&
-          request.resource.data.text.size() <= 500 &&
           isValidComment(request.resource.data);
 
         // Update: Comment author updating their own comment

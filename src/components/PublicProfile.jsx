@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { db } from '../firebase';
 import { collection, getDocs, query, where, limit } from 'firebase/firestore';
 
@@ -20,51 +20,36 @@ function formatRoleBadge(role) {
 
 export default function PublicProfile({ userProfile }) {
   const { username } = useParams();
+  const navigate = useNavigate();
   const cleanUsername = (username || '').toLowerCase().replace(/^@+/, '');
 
-  const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-  const [recentPosts, setRecentPosts] = useState([]);
+  const [profile, setProfile]           = useState(null);
+  const [loading, setLoading]           = useState(true);
+  const [notFound, setNotFound]         = useState(false);
+  const [recentPosts, setRecentPosts]   = useState([]);
   const [postsAccessible, setPostsAccessible] = useState(false);
 
-  const viewerRole = (userProfile?.role || '').toLowerCase();
+  const viewerRole     = (userProfile?.role || '').toLowerCase();
   const viewerVerified =
     userProfile?.isVerified === true ||
-    viewerRole === 'pro1' ||
-    viewerRole === 'pro2' ||
-    viewerRole === 'president';
+    viewerRole === 'pro1' || viewerRole === 'pro2' || viewerRole === 'president';
 
   useEffect(() => {
-    if (!db || !cleanUsername) {
-      setLoading(false);
-      setNotFound(true);
-      return;
-    }
+    if (!db || !cleanUsername) { setLoading(false); setNotFound(true); return; }
 
     let cancelled = false;
     (async () => {
-      setLoading(true);
-      setNotFound(false);
+      setLoading(true); setNotFound(false);
       try {
-        const q = query(
-          collection(db, 'users'),
-          where('username', '==', cleanUsername),
-          limit(1)
+        const snap = await getDocs(
+          query(collection(db, 'users'), where('username', '==', cleanUsername), limit(1))
         );
-        const snap = await getDocs(q);
         if (cancelled) return;
-
-        if (snap.empty) {
-          setNotFound(true);
-          setProfile(null);
-          setLoading(false);
-          return;
-        }
+        if (snap.empty) { setNotFound(true); setLoading(false); return; }
 
         const docSnap = snap.docs[0];
-        const userData = { id: docSnap.id, ...docSnap.data() };
-        setProfile(userData);
+        const data = { id: docSnap.id, ...docSnap.data() };
+        setProfile(data);
 
         if (viewerVerified) {
           try {
@@ -72,28 +57,27 @@ export default function PublicProfile({ userProfile }) {
               query(collection(db, 'posts'), where('authorUid', '==', docSnap.id))
             );
             if (!cancelled) {
-              const items = postsSnap.docs
-                .map((d) => ({ id: d.id, ...d.data() }))
-                .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-                .slice(0, 5);
-              setRecentPosts(items);
+              setRecentPosts(
+                postsSnap.docs
+                  .map((d) => ({ id: d.id, ...d.data() }))
+                  .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+                  .slice(0, 5)
+              );
               setPostsAccessible(true);
             }
-          } catch (postErr) {
-            console.warn('[PublicProfile] Could not load user posts:', postErr.message);
+          } catch (err) {
+            console.warn('[PublicProfile] Could not load posts:', err.message);
           }
         }
       } catch (err) {
-        console.error('[PublicProfile] Error loading profile:', err);
+        console.error('[PublicProfile] Error:', err);
         if (!cancelled) setNotFound(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
 
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [cleanUsername, viewerVerified]);
 
   if (loading) {
@@ -101,7 +85,7 @@ export default function PublicProfile({ userProfile }) {
       <section className="py-16 bg-naos-gray/30 min-h-[calc(100vh-16rem)] flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="h-9 w-9 animate-spin rounded-full border-4 border-naos-green border-t-transparent" />
-          <p className="text-xs text-naos-text">Loading profile...</p>
+          <p className="text-xs text-naos-text">Loading profile…</p>
         </div>
       </section>
     );
@@ -115,12 +99,10 @@ export default function PublicProfile({ userProfile }) {
           <p className="text-sm text-naos-text/75 mb-6">
             No NAOS member found with username <strong>@{cleanUsername}</strong>.
           </p>
-          <Link
-            to="/"
-            className="inline-flex items-center justify-center rounded-md bg-naos-green px-5 py-2.5 text-sm font-semibold text-white hover:bg-naos-dark transition"
-          >
-            Back to Home
-          </Link>
+          <button type="button" onClick={() => navigate(-1)}
+            className="inline-flex items-center justify-center rounded-md bg-naos-green px-5 py-2.5 text-sm font-semibold text-white hover:bg-naos-dark transition cursor-pointer">
+            ← Go Back
+          </button>
         </div>
       </section>
     );
@@ -131,57 +113,65 @@ export default function PublicProfile({ userProfile }) {
   return (
     <section className="py-12 bg-naos-gray/30 min-h-[calc(100vh-16rem)]">
       <div className="mx-auto max-w-3xl px-4 sm:px-6">
+
+        {/* Back button */}
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-naos-green hover:text-naos-dark transition cursor-pointer"
+        >
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          Back
+        </button>
+
         {/* Profile Card */}
-        <div className="rounded-2xl bg-white border border-naos-gray/40 shadow-sm overflow-hidden mb-8">
-          <div className="h-28 bg-gradient-to-r from-naos-green to-naos-dark relative" />
+        <div className="rounded-2xl bg-white border border-naos-gray/40 shadow-sm overflow-hidden mb-6">
+          <div className="h-28 bg-gradient-to-r from-naos-green to-naos-dark" />
 
           <div className="px-6 pb-6">
+            {/* Avatar + name row */}
             <div className="-mt-12 mb-4 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
               <div className="flex items-end gap-4">
                 {profile.photoURL ? (
-                  <img
-                    src={profile.photoURL}
-                    alt={profile.name || profile.username}
+                  <img src={profile.photoURL} alt={profile.name || profile.username}
                     className="h-24 w-24 rounded-full object-cover border-4 border-white bg-white shadow-md"
-                  />
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                 ) : (
                   <div className="h-24 w-24 rounded-full bg-naos-green text-naos-gold border-4 border-white shadow-md flex items-center justify-center text-3xl font-bold">
                     {(profile.name || profile.username || 'M').charAt(0).toUpperCase()}
                   </div>
                 )}
-
                 <div className="pb-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h1 className="text-xl sm:text-2xl font-bold text-naos-dark">
-                      {profile.name || 'NAOS Member'}
-                    </h1>
+                    <h1 className="text-xl sm:text-2xl font-bold text-naos-dark">{profile.name || 'NAOS Member'}</h1>
                     {roleLabel && (
-                      <span className="inline-flex items-center rounded-full bg-naos-gold px-2.5 py-0.5 text-[11px] font-bold text-naos-dark shadow-xs">
-                        {roleLabel}
-                      </span>
+                      <span className="inline-flex items-center rounded-full bg-naos-gold px-2.5 py-0.5 text-[11px] font-bold text-naos-dark shadow-xs">{roleLabel}</span>
                     )}
                     {profile.isVerified && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                        </svg>
+                        <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
                         Verified
                       </span>
                     )}
                   </div>
-                  <p className="text-sm font-semibold text-naos-green">@{profile.username}</p>
+                  {profile.username && <p className="text-sm font-semibold text-naos-green">@{profile.username}</p>}
                 </div>
               </div>
 
-              <Link
-                to="/feed"
-                className="inline-flex items-center justify-center rounded-md border border-naos-green/30 px-4 py-2 text-xs font-semibold text-naos-green hover:bg-naos-green hover:text-white transition"
-              >
-                View Community Feed →
+              <Link to="/feed"
+                className="inline-flex items-center justify-center rounded-md border border-naos-green/30 px-4 py-2 text-xs font-semibold text-naos-green hover:bg-naos-green hover:text-white transition self-start sm:self-auto">
+                Community Feed →
               </Link>
             </div>
 
-            {/* Academic Details */}
+            {/* Bio */}
+            {profile.bio && (
+              <p className="text-sm text-naos-text leading-relaxed mb-4">{profile.bio}</p>
+            )}
+
+            {/* Academic + contact grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-4 border-t border-naos-gray/30">
               <div>
                 <span className="block text-[11px] font-semibold uppercase text-naos-text/60">Level</span>
@@ -195,48 +185,52 @@ export default function PublicProfile({ userProfile }) {
                 <span className="block text-[11px] font-semibold uppercase text-naos-text/60">Local Govt</span>
                 <span className="font-bold text-sm text-naos-dark">{profile.lga || 'N/A'}</span>
               </div>
+              {/* Phone — only shown to verified viewers */}
+              {viewerVerified && profile.phone && (
+                <div>
+                  <span className="block text-[11px] font-semibold uppercase text-naos-text/60">Phone</span>
+                  <a href={`tel:${profile.phone}`} className="font-bold text-sm text-naos-green hover:underline">{profile.phone}</a>
+                </div>
+              )}
+              {/* Email — only shown to verified viewers */}
+              {viewerVerified && profile.email && (
+                <div className="col-span-2 sm:col-span-1">
+                  <span className="block text-[11px] font-semibold uppercase text-naos-text/60">Email</span>
+                  <a href={`mailto:${profile.email}`} className="font-bold text-sm text-naos-green hover:underline truncate block">{profile.email}</a>
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Recent Posts Section */}
+        {/* Recent Posts */}
         <div className="rounded-xl bg-white border border-naos-gray/40 shadow-sm p-6">
           <div className="flex items-center justify-between mb-4 pb-3 border-b border-naos-gray/30">
             <h2 className="text-lg font-bold text-naos-dark">Recent Posts</h2>
-            <Link to="/feed" className="text-xs font-semibold text-naos-green hover:underline">
-              Open Feed →
-            </Link>
+            <Link to="/feed" className="text-xs font-semibold text-naos-green hover:underline">Open Feed →</Link>
           </div>
 
           {!viewerVerified ? (
             <div className="py-6 text-center">
               <p className="text-sm text-naos-text/75 mb-3">
-                Sign in as a verified NAOS member to view @{profile.username}&apos;s recent community posts.
+                Sign in as a verified NAOS member to view @{profile.username}&apos;s posts.
               </p>
-              <Link
-                to="/feed"
-                className="inline-flex items-center rounded-md bg-naos-green px-4 py-2 text-xs font-bold text-white hover:bg-naos-dark transition"
-              >
+              <Link to="/feed" className="inline-flex items-center rounded-md bg-naos-green px-4 py-2 text-xs font-bold text-white hover:bg-naos-dark transition">
                 Go to Community Feed
               </Link>
             </div>
           ) : postsAccessible && recentPosts.length > 0 ? (
             <div className="space-y-4">
               {recentPosts.map((post) => (
-                <Link
-                  key={post.id}
-                  to="/feed"
-                  className="block rounded-lg border border-naos-gray/40 p-4 hover:border-naos-green transition bg-naos-gray/10"
-                >
+                <Link key={post.id} to="/feed"
+                  className="block rounded-lg border border-naos-gray/40 p-4 hover:border-naos-green transition bg-naos-gray/10">
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <h3 className="font-bold text-sm text-naos-dark">{post.title || 'Community Post'}</h3>
                     <span className="text-[11px] text-naos-text/60">
                       {post.createdAt ? new Date(post.createdAt).toLocaleDateString('en-NG') : ''}
                     </span>
                   </div>
-                  {post.body && (
-                    <p className="text-xs text-naos-text line-clamp-2">{post.body}</p>
-                  )}
+                  {post.body && <p className="text-xs text-naos-text line-clamp-2">{post.body}</p>}
                   <div className="mt-2 flex items-center gap-4 text-[11px] text-naos-text/70">
                     <span>♥ {Array.isArray(post.likes) ? post.likes.length : 0}</span>
                     <span>💬 {post.commentCount ?? 0}</span>
@@ -250,6 +244,7 @@ export default function PublicProfile({ userProfile }) {
             </p>
           )}
         </div>
+
       </div>
     </section>
   );

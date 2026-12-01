@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { db } from '../firebase';
 import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
 import SectionHeading from './SectionHeading.jsx';
@@ -45,6 +46,15 @@ export default function PastExecutives() {
           title="Past Executives"
           lede="A record of all those who have served the NAOS Unilorin Chapter."
         />
+
+        <div className="flex justify-start mb-6">
+          <Link
+            to="/#executives"
+            className="inline-flex items-center gap-2 rounded-md border border-naos-gray bg-white px-4 py-2 text-xs font-semibold text-naos-dark hover:bg-naos-gray/20 transition"
+          >
+            ← Current Executives
+          </Link>
+        </div>
 
         {loading ? (
           <div className="flex justify-center py-12">

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { auth, db } from "../firebase";
 import {
   collection,
@@ -90,11 +91,14 @@ export default function Gallery({ userProfile }) {
   return (
     <div className="py-10 bg-naos-gray/30 min-h-[calc(100vh-16rem)]">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <h1 className="text-2xl sm:text-3xl font-bold text-naos-dark mb-6">
-          Verified Members Gallery
-        </h1>
-
-        {/* Upload section for PROs & President */}
+        <div className="mb-6 flex items-center justify-between gap-4">
+          <h1 className="text-2xl sm:text-3xl font-bold text-naos-dark">
+            Verified Members Gallery
+          </h1>
+          <Link to="/dashboard" className="inline-flex items-center gap-2 rounded-md border border-naos-gray bg-white px-4 py-2 text-xs font-semibold text-naos-dark hover:bg-naos-gray/20 transition shrink-0">
+            ← Dashboard
+          </Link>
+        </div>
         {canUpload && (
           <div className="mb-6 rounded-lg border border-naos-gray/40 bg-white p-6">
             <h2 className="text-lg font-bold text-naos-dark mb-4">
@@ -165,6 +169,7 @@ export default function Gallery({ userProfile }) {
                   alt={event.title || "Event photo"}
                   loading="lazy"
                   className="w-full h-48 object-cover"
+                  onError={(e) => { e.currentTarget.parentElement.style.display = 'none'; }}
                 />
                 <div className="p-4">
                   <h3 className="font-medium text-naos-dark line-clamp-2">

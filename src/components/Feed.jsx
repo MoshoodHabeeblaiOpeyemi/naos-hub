@@ -20,6 +20,8 @@ import MentionInput from "./MentionInput.jsx";
 import {
   createNotification,
   notifyTaggedUsers,
+  notifyCommentReply,
+  notifyAllVerifiedMembers,
 } from "../utils/notifications.js";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -170,6 +172,18 @@ function CreatePostCard({ userProfile }) {
         });
       }
 
+      // PRO/Exec posts → notify all verified members
+      const senderRole = (userProfile?.role || "member").toLowerCase();
+      if (EXEC_ROLES.includes(senderRole)) {
+        notifyAllVerifiedMembers({
+          senderUid: currentUserId,
+          senderName: userProfile?.name || "An executive",
+          senderUsername: userProfile?.username || "",
+          postId: docRef.id,
+          postTitle,
+        }); // fire-and-forget — don't await (can be slow for large member lists)
+      }
+
       resetForm();
       setExpanded(false);
       setSuccessMsg("Post shared with the community!");
@@ -276,6 +290,8 @@ function CreatePostCard({ userProfile }) {
                 onImageUploaded={(url) => setImageUrl(url || "")}
                 label="Choose Photo from Gallery"
                 dark
+                crop="free"
+                maxSizeMB={5}
               />
             )}
 
@@ -512,6 +528,19 @@ function PostCard({ post, userProfile }) {
       setNewComment("");
       setCommentTaggedUids([]);
       setReplyTo(null);
+
+      // Notify the original commenter when someone replies to their comment
+      if (replyTo?.authorUid && replyTo.authorUid !== currentUserId) {
+        await notifyCommentReply({
+          originalCommentAuthorUid: replyTo.authorUid,
+          originalCommentText: replyTo.text || '',
+          senderUid: currentUserId,
+          senderName: userProfile?.name || "A member",
+          senderUsername: userProfile?.username || "",
+          postId: post.id,
+          postTitle: post.title || "",
+        });
+      }
     } catch (err) { console.error("Failed to add comment:", err); }
     finally { setSubmittingComment(false); }
   };
@@ -526,7 +555,8 @@ function PostCard({ post, userProfile }) {
       <div className="flex items-center justify-between gap-2 border-b border-naos-gray/30 pb-3 mb-4">
         <div className="flex items-center gap-2 flex-wrap">
           {post.authorPhotoURL ? (
-            <img src={post.authorPhotoURL} alt={post.authorName} className="h-9 w-9 rounded-full object-cover shrink-0" />
+            <img src={post.authorPhotoURL} alt={post.authorName} className="h-9 w-9 rounded-full object-cover shrink-0"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }} />
           ) : (
             <div className="h-9 w-9 rounded-full bg-naos-green/10 text-naos-green flex items-center justify-center font-bold text-sm shrink-0">
               {(post.authorName || "M").charAt(0).toUpperCase()}
@@ -565,9 +595,10 @@ function PostCard({ post, userProfile }) {
 
       {/* Image */}
       {post.imageUrl && (
-        <div className="mb-4 rounded-lg overflow-hidden border border-naos-gray/40 bg-gray-50 max-h-96 flex items-center justify-center">
-          <img src={post.imageUrl} alt={post.title || "Post image"} className="w-full h-auto object-cover max-h-96"
-            onError={(e) => { e.currentTarget.style.display = "none"; }} />
+        <div className="mb-4 rounded-lg overflow-hidden border border-naos-gray/40 bg-gray-100" style={{ maxHeight: 500 }}>
+          <img src={post.imageUrl} alt={post.title || "Post image"}
+            className="w-full object-contain max-h-[500px]"
+            onError={(e) => { e.currentTarget.parentElement.style.display = 'none'; }} />
         </div>
       )}
 

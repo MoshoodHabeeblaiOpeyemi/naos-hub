@@ -176,6 +176,35 @@ export default function PaywallScreen({ userProfile, onVerified }) {
           </p>
         </div>
 
+        {/* ── Bank transfer alternative ── */}
+        <div className="mt-6 bg-white/5 border border-white/10 rounded-2xl p-5">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-naos-gold mb-3 flex items-center gap-2">
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" />
+            </svg>
+            Alternative: Bank Transfer
+          </h3>
+          <p className="text-xs text-white/60 mb-4 leading-relaxed">
+            If Paystack is unavailable, you can pay directly to our account and send your receipt to the PRO for manual verification.
+          </p>
+          <dl className="space-y-2.5">
+            {[
+              { label: 'Bank Name',      value: 'First Bank of Nigeria' },
+              { label: 'Account Number', value: '3155490498' },
+              { label: 'Account Name',   value: 'NAOS Unilorin Chapter' },
+              { label: 'Amount',         value: '₦1,000 (one-time)' },
+            ].map(({ label, value }) => (
+              <div key={label} className="flex items-center justify-between gap-4">
+                <dt className="text-[11px] font-semibold uppercase text-white/40 shrink-0">{label}</dt>
+                <dd className="font-bold text-white text-sm text-right select-all">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-4 text-[11px] text-white/40 leading-relaxed">
+            After paying, send your name, matric number, and payment screenshot to the PRO on WhatsApp for account activation.
+          </p>
+        </div>
+
         {/* ── Toast notification ── */}
         {toast && (
           <div
