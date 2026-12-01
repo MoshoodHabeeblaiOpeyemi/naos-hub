@@ -13,6 +13,7 @@ rules_version = '2';
 //           Only admins ('president', 'pro1', 'pro2') can assign executive roles. Standard users cannot escalate roles.
 //   - isVerified: bool (required/optional) - Dues payment verification status
 //   - passId: string (optional, max 50 chars) - Generated NAOS ID pass
+//   - photoURL: string or null (optional, max 1000 chars) - Profile picture URL (ImgBB hosted)
 //   - matric: string (optional, max 50 chars) - Student matriculation number
 //   - dept: string (optional, max 100 chars) - Academic department
 //   - entryYear: number (optional) - Admission year
@@ -24,6 +25,7 @@ rules_version = '2';
 //   - paymentReference: string (optional, max 100 chars) - Paystack transaction reference
 //   - paidAt: string (optional, max 50 chars) - ISO timestamp of payment
 //   - createdAt: string (optional, max 50 chars, immutable) - Account creation timestamp
+//   - updatedAt: string (optional, max 50 chars) - Last settings update timestamp
 //   - fcmTokens: list (optional, max 50 items) - Push notification FCM registration tokens
 //   - notificationsEnabled: bool (optional) - Push notification toggle
 //   - lastTokenUpdate: string (optional, max 50 chars) - Timestamp of token update
@@ -40,6 +42,7 @@ rules_version = '2';
 //   - authorRole: string (optional, max 50 chars) - Author executive/member role
 //   - authorEmail: string or null (optional, max 100 chars) - Cached email
 //   - likes: list (optional, max 10000 items) - Array of UIDs who liked the post
+//   - commentCount: number (optional) - Cached count of comments, maintained by increment()
 //   - taggedUserIds: list (optional, max 100 items) - Array of tagged member UIDs
 //   - pollQuestion: string (optional, max 200 chars) - Poll question
 //   - pollOptions: list (optional, max 10 items) - Poll option strings
@@ -54,6 +57,7 @@ rules_version = '2';
 //   - authorName: string (optional, max 100 chars) - Display name
 //   - authorUsername: string (optional, max 50 chars) - Commenter @username
 //   - authorRole: string (optional, max 50 chars) - Commenter role
+//   - replyToId: string or null (optional, max 128 chars) - ID of parent comment if this is a reply
 //   - taggedUserIds: list (optional, max 50 items) - Tagged member UIDs
 //   - createdAt: string (optional, max 50 chars, immutable) - Comment creation ISO timestamp
 //
@@ -193,7 +197,10 @@ service cloud.firestore {
         (!('entryYear' in data) || (data.entryYear is number)) &&
         (!('courseDuration' in data) || (data.courseDuration is number)) &&
         (!('notificationsEnabled' in data) || (data.notificationsEnabled is bool)) &&
-        (!('fcmTokens' in data) || isValidList(data.fcmTokens, 50))
+        (!('fcmTokens' in data) || isValidList(data.fcmTokens, 50)) &&
+        // Settings.jsx writes these fields
+        isValidOptionalString(data, 'photoURL', 0, 1000) &&
+        isValidOptionalString(data, 'updatedAt', 0, 50)
       );
     }
 
@@ -217,7 +224,9 @@ service cloud.firestore {
         (!('pollOptions' in data) || isValidList(data.pollOptions, 10)) &&
         (!('pollVotes' in data) || (data.pollVotes is map)) &&
         (!('likes' in data) || isValidList(data.likes, 10000)) &&
-        (!('taggedUserIds' in data) || isValidList(data.taggedUserIds, 100))
+        (!('taggedUserIds' in data) || isValidList(data.taggedUserIds, 100)) &&
+        // commentCount is an integer maintained by increment() calls
+        (!('commentCount' in data) || (data.commentCount is int || data.commentCount is number))
       );
     }
 
@@ -229,6 +238,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'authorUsername', 0, 50) &&
         isValidOptionalString(data, 'authorRole', 0, 50) &&
         isValidOptionalString(data, 'createdAt', 0, 50) &&
+        // replyToId is null for top-level comments, or the string ID of the parent comment
+        (!('replyToId' in data) || data.replyToId == null || isValidString(data.replyToId, 1, 128)) &&
         (!('taggedUserIds' in data) || isValidList(data.taggedUserIds, 50))
       );
     }
@@ -367,6 +378,7 @@ service cloud.firestore {
       // 2. Verified authors can update their own post (authorUid and createdAt immutable)
       // 3. Verified members can toggle their like (only 'likes' array modified)
       // 4. Verified members can cast their poll vote (only their own UID key in 'pollVotes')
+      // 5. Verified members can increment commentCount (only 'commentCount' modified)
       allow update: if (
         (isAdmin() && isValidPost(request.resource.data)) ||
         (
@@ -387,6 +399,12 @@ service cloud.firestore {
           request.resource.data.pollVotes is map &&
           request.resource.data.pollVotes.diff(resource.data.get('pollVotes', {})).affectedKeys().hasOnly([request.auth.uid]) &&
           (request.resource.data.pollVotes[request.auth.uid] is int)
+        ) ||
+        (
+          // commentCount increment — written by any verified commenter
+          isVerified() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount']) &&
+          (request.resource.data.commentCount is int || request.resource.data.commentCount is number)
         )
       );
 
@@ -453,6 +471,18 @@ service cloud.firestore {
       // Write: Admin only
       allow create, update: if isAdmin() && isValidEvent(request.resource.data);
       allow delete: if isAdmin();
+
+      // Subcollection: attendees — RSVP/attendance records
+      match /attendees/{attendeeUid} {
+        // Read: Verified members (to check own RSVP status) or admin
+        allow read: if isVerified();
+
+        // Create / Update: Only the attendee themselves
+        allow create, update: if isVerified() && request.auth.uid == attendeeUid;
+
+        // Delete: Attendee cancels their own RSVP
+        allow delete: if isVerified() && request.auth.uid == attendeeUid;
+      }
     }
 
     // ── CURRENT EXECUTIVES ────────────────────────────────────────
