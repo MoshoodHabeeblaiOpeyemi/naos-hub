@@ -3,7 +3,7 @@ import Cropper from 'react-easy-crop';
 
 /**
  * ImageUploader
- * Universal gallery picker → optional crop → ImgBB upload.
+ * Universal gallery picker → optional crop → Cloudinary upload.
  *
  * Props:
  *   onImageUploaded(url, fileName) — called after successful upload, or ('','') on remove
@@ -15,7 +15,9 @@ import Cropper from 'react-easy-crop';
  *   crop           — 'none' | 'square' | 'free'  (default 'none')
  *                    'square' → enforces 1:1, used for profile pictures
  *                    'free'   → free-form crop modal, used for post images
- *   maxSizeMB      — rejects files larger than this (default 10)
+ *                    'none'   → direct upload with no crop step (admin/gallery)
+ *   maxSizeMB      — max size of the FINAL upload (after crop). default 10.
+ *                    For crop paths, the pre-crop sanity cap is always 25 MB.
  */
 export default function ImageUploader({
   onImageUploaded,
@@ -24,7 +26,7 @@ export default function ImageUploader({
   label = 'Choose Photo from Gallery',
   dark = false,
   compact = false,
-  crop = 'none',   // 'none' | 'square' | 'free'
+  crop = 'none',
   maxSizeMB = 10,
 }) {
   const [displayImage, setDisplayImage] = useState(value ?? initialImage);
@@ -33,11 +35,11 @@ export default function ImageUploader({
   const [uploadedSuccess, setUploadedSuccess] = useState(false);
 
   // Crop modal state
-  const [showCrop, setShowCrop]           = useState(false);
-  const [rawDataUrl, setRawDataUrl]       = useState('');
-  const [rawFile, setRawFile]             = useState(null);
-  const [cropPoint, setCropPoint]         = useState({ x: 0, y: 0 });
-  const [zoom, setZoom]                   = useState(1);
+  const [showCrop, setShowCrop]                   = useState(false);
+  const [rawDataUrl, setRawDataUrl]               = useState('');
+  const [rawFile, setRawFile]                     = useState(null);
+  const [cropPoint, setCropPoint]                 = useState({ x: 0, y: 0 });
+  const [zoom, setZoom]                           = useState(1);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
 
   const fileInputRef = useRef(null);
@@ -58,37 +60,36 @@ export default function ImageUploader({
     setCroppedAreaPixels(areaPixels);
   }, []);
 
-  // ── Upload a Blob/File to ImgBB ───────────────────────────────────────────
-  const uploadToImgBB = async (fileOrBlob, fileName) => {
-    const imgbbApiKey = import.meta.env.VITE_IMGBB_API_KEY;
-    if (!imgbbApiKey) {
-      setError('Image hosting key is missing (VITE_IMGBB_API_KEY).');
-      return null;
-    }
+  // ── Upload a Blob/File to Cloudinary (unsigned preset) ────────────────────
+  const uploadToCloudinary = async (fileOrBlob, fileName) => {
+    const cloudName    = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+    const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
 
-    const base64String = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(fileOrBlob);
-      reader.onload = () => {
-        const dataUrl = reader.result;
-        resolve(typeof dataUrl === 'string' && dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl);
-      };
-      reader.onerror = reject;
-    });
+    if (!cloudName || !uploadPreset) {
+      throw new Error('Image hosting is not configured. Contact the admin (missing Cloudinary env vars).');
+    }
 
     const formData = new FormData();
-    formData.append('image', base64String);
+    formData.append('file', fileOrBlob, fileName || 'upload.jpg');
+    formData.append('upload_preset', uploadPreset);
+    // No api_key, no signature — unsigned preset handles auth on Cloudinary's side
 
     const response = await fetch(
-      'https://api.imgbb.com/1/upload?key=' + encodeURIComponent(imgbbApiKey),
+      `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`,
       { method: 'POST', body: formData }
     );
-    const data = await response.json();
-    if (!response.ok || !data?.success || !data?.data?.url) {
-      const reason = typeof data?.error === 'string' ? data.error : data?.error?.message;
-      throw new Error(reason || 'ImgBB upload failed');
+
+    if (!response.ok) {
+      const body = await response.text();
+      throw new Error(`Cloudinary upload failed (${response.status}): ${body}`);
     }
-    return data.data.url;
+
+    const data = await response.json();
+    if (!data?.secure_url) {
+      throw new Error('Cloudinary did not return a URL. Check your upload preset.');
+    }
+
+    return data.secure_url;
   };
 
   // ── Crop the canvas and return a Blob ─────────────────────────────────────
@@ -103,7 +104,11 @@ export default function ImageUploader({
     canvas.width  = pixelCrop.width;
     canvas.height = pixelCrop.height;
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, pixelCrop.x, pixelCrop.y, pixelCrop.width, pixelCrop.height, 0, 0, pixelCrop.width, pixelCrop.height);
+    ctx.drawImage(
+      image,
+      pixelCrop.x, pixelCrop.y, pixelCrop.width, pixelCrop.height,
+      0, 0, pixelCrop.width, pixelCrop.height
+    );
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
   };
 
@@ -116,16 +121,22 @@ export default function ImageUploader({
       setError('Please select a valid image file (PNG, JPG, WebP, GIF).');
       return;
     }
-    if (file.size > maxSizeMB * 1024 * 1024) {
-      setError(`Image must be smaller than ${maxSizeMB} MB.`);
-      return;
-    }
 
     if (crop === 'none') {
-      // No crop — upload directly
+      // No crop path: enforce maxSizeMB on the original file directly
+      if (file.size > maxSizeMB * 1024 * 1024) {
+        setError(`Image must be smaller than ${maxSizeMB} MB.`);
+        return;
+      }
       uploadFile(file);
     } else {
-      // Show crop modal
+      // Crop path: only apply a generous sanity cap (25 MB) here.
+      // The real maxSizeMB limit is checked on the cropped blob in handleConfirmCrop.
+      const SANITY_CAP_MB = 25;
+      if (file.size > SANITY_CAP_MB * 1024 * 1024) {
+        setError(`File is too large. Please choose an image under ${SANITY_CAP_MB} MB.`);
+        return;
+      }
       const reader = new FileReader();
       reader.readAsDataURL(file);
       reader.onload = () => {
@@ -142,17 +153,16 @@ export default function ImageUploader({
     setIsUploading(true);
     setUploadedSuccess(false);
 
-    // Instant local preview
+    // Instant local preview while the upload is in flight
     const previewReader = new FileReader();
     previewReader.readAsDataURL(file);
     previewReader.onload = () => setDisplayImage(previewReader.result);
 
     try {
-      const url = await uploadToImgBB(file, overrideName || file.name);
-      if (!url) return;
+      const url = await uploadToCloudinary(file, overrideName || file.name || 'upload.jpg');
       setDisplayImage(url);
       setUploadedSuccess(true);
-      if (onImageUploaded) await onImageUploaded(url, overrideName || file.name);
+      if (onImageUploaded) await onImageUploaded(url, overrideName || file.name || 'upload.jpg');
     } catch (err) {
       console.error('Image upload error:', err);
       setError(err instanceof Error ? err.message : 'Failed to upload image');
@@ -168,6 +178,15 @@ export default function ImageUploader({
     setShowCrop(false);
     try {
       const blob = await getCroppedBlob(rawDataUrl, croppedAreaPixels);
+
+      // Enforce the actual size limit on the cropped output, not the original
+      if (blob && blob.size > maxSizeMB * 1024 * 1024) {
+        setError(
+          `Cropped image is still over ${maxSizeMB} MB. Try cropping a smaller area or choosing a lower-resolution photo.`
+        );
+        return;
+      }
+
       await uploadFile(blob, rawFile?.name || 'cropped.jpg');
     } catch (err) {
       setError('Failed to process crop. Please try again.');
@@ -201,7 +220,6 @@ export default function ImageUploader({
       {/* ── Crop Modal ──────────────────────────────────────────────────── */}
       {showCrop && (
         <div className="fixed inset-0 z-[9999] flex flex-col bg-black/90" onClick={(e) => e.stopPropagation()}>
-          {/* Cropper area */}
           <div className="relative flex-1">
             <Cropper
               image={rawDataUrl}
@@ -213,7 +231,6 @@ export default function ImageUploader({
               onCropComplete={onCropComplete}
             />
           </div>
-          {/* Controls */}
           <div className="bg-black/80 px-4 py-4 flex flex-col gap-3">
             <div className="flex items-center gap-3">
               <span className="text-xs text-white/60 shrink-0">Zoom</span>
@@ -245,7 +262,6 @@ export default function ImageUploader({
 
       {/* ── Main Uploader UI ─────────────────────────────────────────────── */}
       <div className="space-y-2.5">
-        {/* Preview */}
         {displayImage && (
           <div className={`relative inline-block w-full rounded-lg overflow-hidden border border-naos-gray/40 bg-black/5 ${crop === 'square' ? 'aspect-square max-w-[160px]' : ''}`}>
             <img
@@ -272,7 +288,6 @@ export default function ImageUploader({
           </div>
         )}
 
-        {/* Picker trigger */}
         <label
           onDragOver={(e) => e.preventDefault()}
           onDrop={handleDrop}

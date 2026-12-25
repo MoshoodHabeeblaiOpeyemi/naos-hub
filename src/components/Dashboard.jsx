@@ -163,6 +163,7 @@ export default function Dashboard({ setIsLoggedIn, userProfile, setUserProfile }
                   src={profile.photoURL}
                   alt={displayName}
                   className="h-14 w-14 rounded-full object-cover border-2 border-naos-green shadow-xs shrink-0"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
                 />
               ) : (
                 <div className="h-14 w-14 rounded-full bg-naos-green text-naos-gold flex items-center justify-center font-bold text-xl shrink-0 shadow-xs">

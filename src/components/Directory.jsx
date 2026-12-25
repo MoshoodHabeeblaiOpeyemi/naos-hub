@@ -134,6 +134,7 @@ export default function Directory() {
                       src={m.photoURL}
                       alt={m.name || m.username}
                       className="h-14 w-14 rounded-full object-cover shrink-0 border border-naos-gray/40"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
                     />
                   ) : (
                     <div className="h-14 w-14 rounded-full bg-naos-green/10 text-naos-green flex items-center justify-center font-bold text-lg shrink-0">

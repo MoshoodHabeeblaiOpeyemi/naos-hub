@@ -79,6 +79,7 @@ export default function PastExecutives() {
                     width="80"
                     height="80"
                     className="h-20 w-20 rounded-full object-cover opacity-80"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   />
                 ) : (
                   <span

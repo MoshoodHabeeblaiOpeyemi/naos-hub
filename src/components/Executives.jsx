@@ -76,6 +76,7 @@ export default function Executives() {
                     width="96"
                     height="96"
                     className="h-24 w-24 rounded-full object-cover"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   />
                 ) : (
                   <span

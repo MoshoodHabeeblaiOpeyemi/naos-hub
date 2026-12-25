@@ -80,6 +80,7 @@ export default function Events() {
                       aria-hidden="true"
                       loading="lazy"
                       className="h-40 w-full object-cover"
+                      onError={(e) => { e.currentTarget.parentElement.style.display = 'none'; }}
                     />
                   ) : (
                     <div
