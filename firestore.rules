@@ -27,9 +27,17 @@ rules_version = '2';
 //   - createdAt: string (optional, max 50 chars, immutable) - Account creation timestamp
 //   - updatedAt: string (optional, max 50 chars) - Last settings update timestamp
 //   - bio: string (optional, max 200 chars) - Short profile bio
+//   - socials: map (optional) - Public social URLs { instagram, x, linkedin, whatsapp }
+//   - verifiedAt: string (optional, max 50 chars) - ISO timestamp of dues verification
 //   - fcmTokens: list (optional, max 50 items) - Push notification FCM registration tokens
 //   - notificationsEnabled: bool (optional) - Push notification toggle
 //   - lastTokenUpdate: string (optional, max 50 chars) - Timestamp of token update
+//
+// Collection: users_private
+// Document ID: {userId} (Firebase Auth UID)
+// Fields:
+//   - phone: string or null (optional, 10-15 digits) - Private phone number (verified members only)
+//   - updatedAt: string (optional, max 50 chars) - Last update timestamp
 //
 // Collection: posts
 // Document ID: {postId} (auto-generated)
@@ -196,6 +204,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'bio', 0, 200) &&
         isValidOptionalString(data, 'paymentReference', 0, 100) &&
         isValidOptionalString(data, 'paidAt', 0, 50) &&
+        isValidOptionalString(data, 'verifiedAt', 0, 50) &&
         isValidOptionalString(data, 'createdAt', 0, 50) &&
         isValidOptionalString(data, 'lastTokenUpdate', 0, 50) &&
         (!('entryYear' in data) || (data.entryYear is number)) &&
@@ -204,6 +213,23 @@ service cloud.firestore {
         (!('fcmTokens' in data) || isValidList(data.fcmTokens, 50)) &&
         // Settings.jsx writes these fields
         isValidOptionalString(data, 'photoURL', 0, 1000) &&
+        isValidOptionalString(data, 'updatedAt', 0, 50) &&
+        (!('socials' in data) || data.socials == null || (
+          data.socials is map &&
+          data.socials.keys().hasOnly(['instagram', 'x', 'linkedin', 'whatsapp']) &&
+          isValidOptionalString(data.socials, 'instagram', 0, 300) &&
+          isValidOptionalString(data.socials, 'x', 0, 300) &&
+          isValidOptionalString(data.socials, 'linkedin', 0, 300) &&
+          isValidOptionalString(data.socials, 'whatsapp', 0, 300)
+        ))
+      );
+    }
+
+    function isValidPrivateUser(data) {
+      return (
+        data.keys().hasOnly(['phone', 'updatedAt']) &&
+        (!('phone' in data) || data.phone == null ||
+          (data.phone is string && data.phone.matches('^[0-9]{10,15}$'))) &&
         isValidOptionalString(data, 'updatedAt', 0, 50)
       );
     }
@@ -346,7 +372,9 @@ service cloud.firestore {
 
       // Update:
       // - Admins can update any profile (e.g. assigning roles or editing fields)
-      // - Standard users can only update their own document, cannot escalate role, and username is immutable
+      // - Owners can update their own profile fields (including username & socials),
+      //   but cannot modify role, createdAt, isVerified, or payment flags from profile settings.
+      //   (Initial Paystack verification false -> true with paymentReference is permitted.)
       allow update: if (
         (
           isAdmin() &&
@@ -354,17 +382,42 @@ service cloud.firestore {
         ) ||
         (
           isOwner(userId) &&
-          // Cannot modify or escalate role
-          (!('role' in resource.data) || request.resource.data.role == resource.data.role) &&
-          (!('role' in request.resource.data) || request.resource.data.role in ['member', resource.data.role]) &&
-          // Username is immutable
-          (!('username' in resource.data) || request.resource.data.username == resource.data.username) &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'createdAt']) &&
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'isVerified', 'passId', 'paymentReference', 'paidAt', 'verifiedAt'
+            ]) ||
+            (
+              resource.data.get('isVerified', false) == false &&
+              request.resource.data.get('isVerified', false) == true &&
+              ('paymentReference' in request.resource.data) &&
+              request.resource.data.paymentReference is string &&
+              request.resource.data.paymentReference.size() > 0 &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'isVerified', 'passId', 'paymentReference', 'verifiedAt'
+              ])
+            )
+          ) &&
           isValidUser(request.resource.data)
         )
       );
 
-      // Delete: Admin only
-      allow delete: if isAdmin();
+      // Delete: Owner (account deletion) or Admin
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // ── USERS PRIVATE (Phone / Sensitive Contact) ────────────────
+    match /users_private/{userId} {
+      // Unauthenticated users can NEVER read private contact docs.
+      // Verified members and the document owner can read.
+      allow read: if isOwner(userId) || isVerified();
+
+      // Only the owner or an admin can create/update their private contact doc.
+      allow create, update: if (isOwner(userId) || isAdmin()) &&
+        isValidPrivateUser(request.resource.data);
+
+      // Owner or admin can delete on account removal.
+      allow delete: if isOwner(userId) || isAdmin();
     }
 
     // ── POSTS & COMMENTS ──────────────────────────────────────────

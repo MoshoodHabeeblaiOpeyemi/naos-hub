@@ -53,18 +53,24 @@ function AppContent() {
   const [userProfile, setUserProfile] = useState(null);
   const [authLoading, setAuthLoading] = useState(Boolean(auth));
 
-  // Holds the cleanup fn for the per-user Firestore listener so we can
-  // tear it down cleanly when the user logs out or changes.
+  // Holds the cleanup fn for the per-user Firestore listeners so we can
+  // tear them down cleanly when the user logs out or changes.
   const profileUnsubRef = useRef(null);
+  const privateUnsubRef = useRef(null);
+  const [privateContact, setPrivateContact] = useState(null);
 
   useEffect(() => {
     if (!auth) return;
 
     const unsubAuth = onAuthStateChanged(auth, (user) => {
-      // Always tear down the previous profile listener first
+      // Always tear down previous listeners first
       if (profileUnsubRef.current) {
         profileUnsubRef.current();
         profileUnsubRef.current = null;
+      }
+      if (privateUnsubRef.current) {
+        privateUnsubRef.current();
+        privateUnsubRef.current = null;
       }
 
       if (user) {
@@ -72,8 +78,7 @@ function AppContent() {
         initFCMAndPrompt(user.uid);
 
         if (db) {
-          // Live listener — any Firestore write (Settings, Admin role change,
-          // payment verification) propagates to every component immediately
+          // Live listener on public profile doc
           const unsubProfile = onSnapshot(
             doc(db, 'users', user.uid),
             (snap) => {
@@ -87,13 +92,28 @@ function AppContent() {
             }
           );
           profileUnsubRef.current = unsubProfile;
+
+          // Live listener on private contact doc (phone)
+          const unsubPrivate = onSnapshot(
+            doc(db, 'users_private', user.uid),
+            (snap) => {
+              setPrivateContact(snap.exists() ? snap.data() : {});
+            },
+            (err) => {
+              console.warn('Private contact listener note:', err.message);
+              setPrivateContact({});
+            }
+          );
+          privateUnsubRef.current = unsubPrivate;
         } else {
           setUserProfile({});
+          setPrivateContact({});
           setAuthLoading(false);
         }
       } else {
         setIsLoggedIn(false);
         setUserProfile(null);
+        setPrivateContact(null);
         setAuthLoading(false);
       }
     });
@@ -104,10 +124,22 @@ function AppContent() {
         profileUnsubRef.current();
         profileUnsubRef.current = null;
       }
+      if (privateUnsubRef.current) {
+        privateUnsubRef.current();
+        privateUnsubRef.current = null;
+      }
     };
   }, []);
 
-  const role    = (userProfile?.role || 'member').toLowerCase();
+  // Merge private phone into effectiveProfile for authenticated UI components
+  const effectiveProfile = userProfile
+    ? {
+        ...userProfile,
+        phone: privateContact?.phone ?? userProfile.phone ?? '',
+      }
+    : null;
+
+  const role    = (effectiveProfile?.role || 'member').toLowerCase();
   // Only pro1, pro2, and president have admin access
   const isAdmin = role === 'pro1' || role === 'pro2' || role === 'president';
 
@@ -128,7 +160,7 @@ function AppContent() {
         setShowAuth={setShowAuth}
         isLoggedIn={isLoggedIn}
         setIsLoggedIn={setIsLoggedIn}
-        userProfile={userProfile}
+        userProfile={effectiveProfile}
       >
         <Routes>
           {/* ── Public ── */}
@@ -138,9 +170,9 @@ function AppContent() {
           <Route
             path="/feed"
             element={
-              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={effectiveProfile}
                 setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
-                <Feed userProfile={userProfile} />
+                <Feed userProfile={effectiveProfile} />
               </VerifiedRoute>
             }
           />
@@ -149,9 +181,9 @@ function AppContent() {
           <Route
             path="/dashboard"
             element={
-              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={effectiveProfile}
                 setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
-                <Dashboard setIsLoggedIn={setIsLoggedIn} userProfile={userProfile}
+                <Dashboard setIsLoggedIn={setIsLoggedIn} userProfile={effectiveProfile}
                   setUserProfile={setUserProfile} />
               </VerifiedRoute>
             }
@@ -161,7 +193,7 @@ function AppContent() {
           <Route
             path="/past-executives"
             element={
-              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={effectiveProfile}
                 setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
                 <PastExecutives />
               </VerifiedRoute>
@@ -172,9 +204,9 @@ function AppContent() {
           <Route
             path="/gallery"
             element={
-              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={effectiveProfile}
                 setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
-                <Gallery userProfile={userProfile} />
+                <Gallery userProfile={effectiveProfile} />
               </VerifiedRoute>
             }
           />
@@ -183,7 +215,7 @@ function AppContent() {
           <Route
             path="/rules"
             element={
-              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={effectiveProfile}
                 setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
                 <RulesPage />
               </VerifiedRoute>
@@ -194,9 +226,9 @@ function AppContent() {
           <Route
             path="/attendance"
             element={
-              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={effectiveProfile}
                 setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
-                <Attendance userProfile={userProfile} />
+                <Attendance userProfile={effectiveProfile} />
               </VerifiedRoute>
             }
           />
@@ -205,15 +237,15 @@ function AppContent() {
           <Route
             path="/directory"
             element={
-              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={userProfile}
+              <VerifiedRoute isLoggedIn={isLoggedIn} userProfile={effectiveProfile}
                 setUserProfile={setUserProfile} setShowAuth={setShowAuth}>
                 <Directory />
               </VerifiedRoute>
             }
           />
 
-          {/* ── Public Profile (accessible to everyone; posts visible to verified) ── */}
-          <Route path="/profile/:username" element={<PublicProfile userProfile={userProfile} />} />
+          {/* ── Public Profile (accessible to everyone; posts & phone visible to verified) ── */}
+          <Route path="/profile/:username" element={<PublicProfile userProfile={effectiveProfile} />} />
 
           {/* ── Admin (login + verified + PRO 1/2 only) ── */}
           <Route
@@ -221,7 +253,7 @@ function AppContent() {
             element={
               !isLoggedIn ? <Navigate to="/" replace />
               : !isAdmin  ? <Navigate to="/dashboard" replace />
-              : <AdminDashboard userProfile={userProfile} />
+              : <AdminDashboard userProfile={effectiveProfile} />
             }
           />
 

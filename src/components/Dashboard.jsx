@@ -12,9 +12,9 @@ export default function Dashboard({ setIsLoggedIn, userProfile, setUserProfile }
   const [localProfile, setLocalProfile] = useState(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [downloadingBadge, setDownloadingBadge] = useState(false);
-  const [badgeReady, setBadgeReady] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showBadge, setShowBadge] = useState(false);
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState(null);
   const badgeRef = useRef(null);
 
   // Fetch profile locally only when App didn't pass one down
@@ -39,6 +39,16 @@ export default function Dashboard({ setIsLoggedIn, userProfile, setUserProfile }
   const role        = (profile?.role || 'member').toLowerCase();
   const isAdmin     = role === 'pro1' || role === 'pro2' || role === 'president';
   const displayName = profile?.name || auth?.currentUser?.email?.split('@')[0] || 'Member';
+
+  const showAvatar = Boolean(profile?.photoURL && failedPhotoUrl !== profile.photoURL);
+
+  // Red completion badge on Profile & Settings card when phone or all 4 social links are missing
+  const socialsMap = profile?.socials || {};
+  const hasAnySocial = Boolean(
+    socialsMap.instagram || socialsMap.x || socialsMap.linkedin || socialsMap.whatsapp
+  );
+  const hasPhone = Boolean(profile?.phone && String(profile.phone).trim());
+  const needsProfileCompletion = Boolean(profile) && (!hasPhone || !hasAnySocial);
 
   const formatRoleBadge = (r) => {
     if (!r || r === 'member') return null;
@@ -85,6 +95,7 @@ export default function Dashboard({ setIsLoggedIn, userProfile, setUserProfile }
       title: 'Profile & Settings',
       description: 'Upload a profile picture, set your @username, and update your contact details.',
       tag: 'Account',
+      showDot: needsProfileCompletion,
       icon: (
         <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">
           <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -158,12 +169,12 @@ export default function Dashboard({ setIsLoggedIn, userProfile, setUserProfile }
           <div className="mb-8 flex flex-col justify-between gap-4 border-b border-naos-gray/40 pb-6 sm:flex-row sm:items-center">
             <div className="flex items-start gap-4">
               {/* Avatar */}
-              {profile?.photoURL ? (
+              {showAvatar ? (
                 <img
                   src={profile.photoURL}
                   alt={displayName}
                   className="h-14 w-14 rounded-full object-cover border-2 border-naos-green shadow-xs shrink-0"
-                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  onError={() => setFailedPhotoUrl(profile.photoURL)}
                 />
               ) : (
                 <div className="h-14 w-14 rounded-full bg-naos-green text-naos-gold flex items-center justify-center font-bold text-xl shrink-0 shadow-xs">
@@ -303,12 +314,19 @@ export default function Dashboard({ setIsLoggedIn, userProfile, setUserProfile }
                     <span className="inline-flex items-center rounded bg-naos-green/10 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-naos-green">
                       {card.tag}
                     </span>
-                    <span className="text-naos-green/60 group-hover:text-naos-green transition">
+                    <span className="relative text-naos-green/60 group-hover:text-naos-green transition">
                       {card.icon}
+                      {card.showDot && (
+                        <span
+                          className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white"
+                          title="Add your phone number and at least one social link"
+                          aria-label="Profile incomplete"
+                        />
+                      )}
                     </span>
                   </div>
-                  <h2 className="text-lg font-bold text-naos-dark group-hover:text-naos-green transition-colors mb-1.5">
-                    {card.title}
+                  <h2 className="text-lg font-bold text-naos-dark group-hover:text-naos-green transition-colors mb-1.5 flex items-center gap-2">
+                    <span>{card.title}</span>
                   </h2>
                   <p className="text-sm text-naos-text leading-relaxed">{card.description}</p>
                   <div className="mt-4 flex items-center text-xs font-semibold text-naos-green group-hover:gap-1.5 gap-1 transition-all">

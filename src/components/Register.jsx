@@ -96,7 +96,10 @@ export default function Register({ setShowAuth, setIsLoggedIn, setAuthMode, setU
       const uid = userCredential.user.uid;
       const passId = generatePassId();
 
-      // Save user record to Firestore with calculated academic level, username & member role
+      const cleanPhoneDigits = phone.replace(/\D/g, '');
+      const nowIso = new Date().toISOString();
+
+      // Save public-safe user record to Firestore (phone kept in users_private/{uid})
       await setDoc(doc(db, 'users', uid), {
         name: name.trim(),
         username: cleanUsername,
@@ -107,12 +110,18 @@ export default function Register({ setShowAuth, setIsLoggedIn, setAuthMode, setU
         courseDuration: Number(courseDuration),
         level: calculatedLevel,
         lga: lga.trim(),
-        phone: phone.trim(),
         email: email.trim(),
         role: 'member',
         isVerified: false,
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
       });
+
+      if (cleanPhoneDigits.length >= 10 && cleanPhoneDigits.length <= 15) {
+        await setDoc(doc(db, 'users_private', uid), {
+          phone: cleanPhoneDigits,
+          updatedAt: nowIso,
+        });
+      }
 
       setMessage('Account created successfully!');
       setIsLoggedIn(true);
