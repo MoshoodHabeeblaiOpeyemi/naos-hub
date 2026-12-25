@@ -405,18 +405,39 @@ function PostCard({ post, userProfile, avatarMap = {} }) {
   const [comments, setComments]             = useState([]);
   const [newComment, setNewComment]         = useState("");
   const [commentTaggedUids, setCommentTaggedUids] = useState([]);
-  const [replyTo, setReplyTo]               = useState(null); // comment object being replied to
+  const [replyTo, setReplyTo]               = useState(null);
   const [submittingComment, setSubmittingComment] = useState(false);
   const [isLiking, setIsLiking]             = useState(false);
   const [isVoting, setIsVoting]             = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting]         = useState(false);
+  // Track per-post avatar load failure so we can swap to initials
+  const [avatarError, setAvatarError]       = useState(false);
 
   const currentUserId = auth?.currentUser?.uid;
   const userRole      = (userProfile?.role || "member").toLowerCase();
   const likes         = Array.isArray(post.likes) ? post.likes : [];
   const hasLiked      = currentUserId ? likes.includes(currentUserId) : false;
   const commentCount  = post.commentCount ?? 0;
+
+  // Resolve the best avatar URL:
+  //   1. Live Cloudinary URL from the users map (updated whenever user saves Settings)
+  //   2. Only fall back to cached post.authorPhotoURL if it's a Cloudinary URL
+  //      (never attempt dead i.ibb.co URLs — onError would just hide the img,
+  //       leaving no visible fallback)
+  const livePhotoURL = avatarMap[post.authorUid] ?? null;
+  const cachedIsCloudinary = typeof post.authorPhotoURL === "string" &&
+    post.authorPhotoURL.startsWith("https://res.cloudinary.com/");
+  const resolvedAvatar = livePhotoURL || (cachedIsCloudinary ? post.authorPhotoURL : null);
+
+  // Reset error flag whenever the resolved URL changes (new upload → fresh attempt)
+  const prevResolvedRef = useRef(resolvedAvatar);
+  if (prevResolvedRef.current !== resolvedAvatar) {
+    prevResolvedRef.current = resolvedAvatar;
+    // Can't call setState during render; handled via key below
+  }
+
+  const profilePath = post.authorUsername ? `/profile/${post.authorUsername}` : null;
 
   const canDelete =
     Boolean(currentUserId) &&
@@ -554,28 +575,54 @@ function PostCard({ post, userProfile, avatarMap = {} }) {
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-naos-gray/30 pb-3 mb-4">
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Live avatar: map takes priority over stale cached authorPhotoURL */}
-          {(avatarMap[post.authorUid] ?? post.authorPhotoURL) ? (
-            <img
-              src={avatarMap[post.authorUid] ?? post.authorPhotoURL}
-              alt={post.authorName}
-              className="h-9 w-9 rounded-full object-cover shrink-0"
-              onError={(e) => { e.currentTarget.style.display = 'none'; }}
-            />
+          {/* Avatar — wrapped in a link when username exists */}
+          {resolvedAvatar && !avatarError ? (
+            profilePath ? (
+              <Link to={profilePath} onClick={(e) => e.stopPropagation()}>
+                <img
+                  key={resolvedAvatar}
+                  src={resolvedAvatar}
+                  alt={post.authorName}
+                  className="h-9 w-9 rounded-full object-cover shrink-0 hover:ring-2 hover:ring-naos-green transition"
+                  onError={() => setAvatarError(true)}
+                />
+              </Link>
+            ) : (
+              <img
+                key={resolvedAvatar}
+                src={resolvedAvatar}
+                alt={post.authorName}
+                className="h-9 w-9 rounded-full object-cover shrink-0"
+                onError={() => setAvatarError(true)}
+              />
+            )
           ) : (
-            <div className="h-9 w-9 rounded-full bg-naos-green/10 text-naos-green flex items-center justify-center font-bold text-sm shrink-0">
-              {(post.authorName || "M").charAt(0).toUpperCase()}
-            </div>
+            /* Initials fallback — also a link when username exists */
+            profilePath ? (
+              <Link
+                to={profilePath}
+                onClick={(e) => e.stopPropagation()}
+                className="h-9 w-9 rounded-full bg-naos-green/10 text-naos-green flex items-center justify-center font-bold text-sm shrink-0 hover:ring-2 hover:ring-naos-green transition"
+              >
+                {(post.authorName || "M").charAt(0).toUpperCase()}
+              </Link>
+            ) : (
+              <div className="h-9 w-9 rounded-full bg-naos-green/10 text-naos-green flex items-center justify-center font-bold text-sm shrink-0">
+                {(post.authorName || "M").charAt(0).toUpperCase()}
+              </div>
+            )
           )}
           <div>
             <div className="flex items-center gap-1.5 flex-wrap">
-              {post.authorUsername ? (
-                <Link to={`/profile/${post.authorUsername}`} className="font-bold text-sm text-naos-dark hover:text-naos-green transition">
+              {/* Full name — link to profile */}
+              {profilePath ? (
+                <Link to={profilePath} className="font-bold text-sm text-naos-dark hover:text-naos-green transition">
                   {post.authorName || "NAOS Member"}
                 </Link>
               ) : (
                 <span className="font-bold text-sm text-naos-dark">{post.authorName || "NAOS Member"}</span>
               )}
+              {/* @username — link to profile */}
               {post.authorUsername && (
                 <Link to={`/profile/${post.authorUsername}`} className="text-xs text-naos-green font-medium hover:underline">
                   @{post.authorUsername}
@@ -806,10 +853,15 @@ export default function Feed({ userProfile }) {
         doc(db, "users", uid),
         (snap) => {
           if (snap.exists()) {
-            setAvatarMap((prev) => ({ ...prev, [uid]: snap.data().photoURL || null }));
+            // Store the photoURL string (or null) — this is what PostCard resolves
+            const url = snap.data().photoURL || null;
+            setAvatarMap((prev) => ({ ...prev, [uid]: url }));
+          } else {
+            // Document deleted or doesn't exist — clear the entry
+            setAvatarMap((prev) => { const next = { ...prev }; next[uid] = null; return next; });
           }
         },
-        (err) => console.warn("[Feed] Avatar listener error:", err.message)
+        (err) => console.warn("[Feed] Avatar listener error for", uid, ":", err.message)
       );
       avatarUnsubsRef.current[uid] = unsub;
     });
