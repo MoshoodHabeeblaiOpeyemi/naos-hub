@@ -1,5 +1,5 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Layout from './components/Layout.jsx';
 import HomePage from './components/HomePage.jsx';
 import Dashboard from './components/Dashboard.jsx';
@@ -16,7 +16,7 @@ import Attendance from './components/Attendance.jsx';
 import PublicProfile from './components/PublicProfile.jsx';
 import { auth, db } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { initFCMAndPrompt } from './utils/fcm';
 
 /**
@@ -53,29 +53,58 @@ function AppContent() {
   const [userProfile, setUserProfile] = useState(null);
   const [authLoading, setAuthLoading] = useState(Boolean(auth));
 
+  // Holds the cleanup fn for the per-user Firestore listener so we can
+  // tear it down cleanly when the user logs out or changes.
+  const profileUnsubRef = useRef(null);
+
   useEffect(() => {
     if (!auth) return;
-    const unsub = onAuthStateChanged(auth, async (user) => {
+
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      // Always tear down the previous profile listener first
+      if (profileUnsubRef.current) {
+        profileUnsubRef.current();
+        profileUnsubRef.current = null;
+      }
+
       if (user) {
         setIsLoggedIn(true);
-        // Prompt for notification permission & initialize FCM
         initFCMAndPrompt(user.uid);
+
         if (db) {
-          try {
-            const snap = await getDoc(doc(db, 'users', user.uid));
-            setUserProfile(snap.exists() ? snap.data() : {});
-          } catch (err) {
-            console.error('Failed to load user profile:', err);
-            setUserProfile({});
-          }
+          // Live listener — any Firestore write (Settings, Admin role change,
+          // payment verification) propagates to every component immediately
+          const unsubProfile = onSnapshot(
+            doc(db, 'users', user.uid),
+            (snap) => {
+              setUserProfile(snap.exists() ? snap.data() : {});
+              setAuthLoading(false);
+            },
+            (err) => {
+              console.error('Failed to load user profile:', err);
+              setUserProfile({});
+              setAuthLoading(false);
+            }
+          );
+          profileUnsubRef.current = unsubProfile;
+        } else {
+          setUserProfile({});
+          setAuthLoading(false);
         }
       } else {
         setIsLoggedIn(false);
         setUserProfile(null);
+        setAuthLoading(false);
       }
-      setAuthLoading(false);
     });
-    return () => unsub();
+
+    return () => {
+      unsubAuth();
+      if (profileUnsubRef.current) {
+        profileUnsubRef.current();
+        profileUnsubRef.current = null;
+      }
+    };
   }, []);
 
   const role    = (userProfile?.role || 'member').toLowerCase();

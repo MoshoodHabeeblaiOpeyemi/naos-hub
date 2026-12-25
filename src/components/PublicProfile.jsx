@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { db } from '../firebase';
-import { collection, getDocs, query, where, limit } from 'firebase/firestore';
+import { collection, getDocs, query, where, limit, onSnapshot } from 'firebase/firestore';
 
 function formatRoleBadge(role) {
   if (!role || role.toLowerCase() === 'member') return null;
@@ -37,47 +37,62 @@ export default function PublicProfile({ userProfile }) {
   useEffect(() => {
     if (!db || !cleanUsername) { setLoading(false); setNotFound(true); return; }
 
+    let profileUnsub = null;
     let cancelled = false;
-    (async () => {
-      setLoading(true); setNotFound(false);
-      try {
-        const snap = await getDocs(
-          query(collection(db, 'users'), where('username', '==', cleanUsername), limit(1))
-        );
+
+    // Step 1: one-time lookup by username to find the uid
+    getDocs(query(collection(db, 'users'), where('username', '==', cleanUsername), limit(1)))
+      .then((snap) => {
         if (cancelled) return;
         if (snap.empty) { setNotFound(true); setLoading(false); return; }
 
         const docSnap = snap.docs[0];
-        const data = { id: docSnap.id, ...docSnap.data() };
-        setProfile(data);
 
-        if (viewerVerified) {
-          try {
-            const postsSnap = await getDocs(
-              query(collection(db, 'posts'), where('authorUid', '==', docSnap.id))
-            );
-            if (!cancelled) {
-              setRecentPosts(
-                postsSnap.docs
-                  .map((d) => ({ id: d.id, ...d.data() }))
-                  .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-                  .slice(0, 5)
-              );
-              setPostsAccessible(true);
+        // Step 2: live listener on that specific user document
+        profileUnsub = onSnapshot(
+          docSnap.ref,
+          async (liveSnap) => {
+            if (cancelled) return;
+            if (!liveSnap.exists()) { setNotFound(true); setLoading(false); return; }
+
+            const data = { id: liveSnap.id, ...liveSnap.data() };
+            setProfile(data);
+            setLoading(false);
+
+            if (viewerVerified && !postsAccessible) {
+              try {
+                const postsSnap = await getDocs(
+                  query(collection(db, 'posts'), where('authorUid', '==', liveSnap.id))
+                );
+                if (!cancelled) {
+                  setRecentPosts(
+                    postsSnap.docs
+                      .map((d) => ({ id: d.id, ...d.data() }))
+                      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+                      .slice(0, 5)
+                  );
+                  setPostsAccessible(true);
+                }
+              } catch (err) {
+                console.warn('[PublicProfile] Could not load posts:', err.message);
+              }
             }
-          } catch (err) {
-            console.warn('[PublicProfile] Could not load posts:', err.message);
+          },
+          (err) => {
+            console.error('[PublicProfile] Snapshot error:', err);
+            if (!cancelled) { setNotFound(true); setLoading(false); }
           }
-        }
-      } catch (err) {
+        );
+      })
+      .catch((err) => {
         console.error('[PublicProfile] Error:', err);
-        if (!cancelled) setNotFound(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+        if (!cancelled) { setNotFound(true); setLoading(false); }
+      });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (profileUnsub) profileUnsub();
+    };
   }, [cleanUsername, viewerVerified]);
 
   if (loading) {

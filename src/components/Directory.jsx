@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { db } from '../firebase';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { Link } from 'react-router-dom';
 
 function formatRoleBadge(role) {
@@ -25,28 +25,24 @@ export default function Directory() {
   const [lgaFilter, setLgaFilter] = useState('');
 
   useEffect(() => {
-    if (!db) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const snap = await getDocs(
-          query(collection(db, 'users'), where('isVerified', '==', true))
-        );
-        if (!cancelled) {
-          const list = snap.docs
+    if (!db) { setLoading(false); return; }
+
+    const unsub = onSnapshot(
+      query(collection(db, 'users'), where('isVerified', '==', true)),
+      (snap) => {
+        setMembers(
+          snap.docs
             .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-          setMembers(list);
-        }
-      } catch (err) {
+            .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+        );
+        setLoading(false);
+      },
+      (err) => {
         console.error('[Directory] Failed to load members:', err);
-      } finally {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    );
+    return () => unsub();
   }, []);
 
   const filtered = useMemo(() => {

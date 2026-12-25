@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { auth, db } from "../firebase";
 import {
@@ -400,7 +400,7 @@ function CommentItem({ comment, postId, userProfile, allComments, onReply }) {
 
 // ─── Post Card ────────────────────────────────────────────────────────────────
 
-function PostCard({ post, userProfile }) {
+function PostCard({ post, userProfile, avatarMap = {} }) {
   const [showComments, setShowComments]     = useState(false);
   const [comments, setComments]             = useState([]);
   const [newComment, setNewComment]         = useState("");
@@ -554,9 +554,14 @@ function PostCard({ post, userProfile }) {
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-naos-gray/30 pb-3 mb-4">
         <div className="flex items-center gap-2 flex-wrap">
-          {post.authorPhotoURL ? (
-            <img src={post.authorPhotoURL} alt={post.authorName} className="h-9 w-9 rounded-full object-cover shrink-0"
-              onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+          {/* Live avatar: map takes priority over stale cached authorPhotoURL */}
+          {(avatarMap[post.authorUid] ?? post.authorPhotoURL) ? (
+            <img
+              src={avatarMap[post.authorUid] ?? post.authorPhotoURL}
+              alt={post.authorName}
+              className="h-9 w-9 rounded-full object-cover shrink-0"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
           ) : (
             <div className="h-9 w-9 rounded-full bg-naos-green/10 text-naos-green flex items-center justify-center font-bold text-sm shrink-0">
               {(post.authorName || "M").charAt(0).toUpperCase()}
@@ -771,7 +776,12 @@ export default function Feed({ userProfile }) {
   const [posts, setPosts]       = useState([]);
   const [loading, setLoading]   = useState(Boolean(db));
   const [filter, setFilter]     = useState("all");
+  // Live map of { [uid]: photoURL } for all authors visible in the feed.
+  // Built from onSnapshot listeners on each unique authorUid in the post list.
+  const [avatarMap, setAvatarMap] = useState({});
+  const avatarUnsubsRef = useRef({});
 
+  // Posts listener
   useEffect(() => {
     if (!db) return;
     const q = query(collection(db, "posts"), orderBy("createdAt", "desc"));
@@ -780,6 +790,46 @@ export default function Feed({ userProfile }) {
       (err)  => { console.error("Error fetching feed posts:", err); setLoading(false); }
     );
     return () => unsub();
+  }, []);
+
+  // Avatar map: whenever posts change, subscribe to any new authorUid
+  // and unsubscribe from UIDs that are no longer in the feed.
+  useEffect(() => {
+    if (!db) return;
+
+    const activeUids = new Set(posts.map((p) => p.authorUid).filter(Boolean));
+
+    // Subscribe to new UIDs
+    activeUids.forEach((uid) => {
+      if (avatarUnsubsRef.current[uid]) return; // already listening
+      const unsub = onSnapshot(
+        doc(db, "users", uid),
+        (snap) => {
+          if (snap.exists()) {
+            setAvatarMap((prev) => ({ ...prev, [uid]: snap.data().photoURL || null }));
+          }
+        },
+        (err) => console.warn("[Feed] Avatar listener error:", err.message)
+      );
+      avatarUnsubsRef.current[uid] = unsub;
+    });
+
+    // Unsubscribe from UIDs no longer in the feed
+    Object.keys(avatarUnsubsRef.current).forEach((uid) => {
+      if (!activeUids.has(uid)) {
+        avatarUnsubsRef.current[uid]();
+        delete avatarUnsubsRef.current[uid];
+        setAvatarMap((prev) => { const next = { ...prev }; delete next[uid]; return next; });
+      }
+    });
+  }, [posts]);
+
+  // Cleanup all avatar listeners on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(avatarUnsubsRef.current).forEach((u) => u());
+      avatarUnsubsRef.current = {};
+    };
   }, []);
 
   const visiblePosts = posts.filter((p) => matchesFilter(p, filter));
@@ -821,7 +871,7 @@ export default function Feed({ userProfile }) {
         ) : visiblePosts.length > 0 ? (
           <div className="space-y-6">
             {visiblePosts.map((post) => (
-              <PostCard key={post.id} post={post} userProfile={userProfile} />
+              <PostCard key={post.id} post={post} userProfile={userProfile} avatarMap={avatarMap} />
             ))}
           </div>
         ) : (

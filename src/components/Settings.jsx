@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { auth, db } from '../firebase';
+import { updateProfile } from 'firebase/auth';
 import { deleteUser } from 'firebase/auth';
 import { collection, doc, getDocs, query, updateDoc, where, deleteDoc } from 'firebase/firestore';
 import ImageUploader from './ImageUploader.jsx';
@@ -95,7 +96,24 @@ export default function Settings({
         updatedAt: new Date().toISOString(),
       };
 
+      // 1. Update Firestore user document
       await updateDoc(doc(db, 'users', uid), updates);
+
+      // 2. Sync Firebase Auth profile so auth.currentUser.photoURL stays current
+      //    (used by services that read from Auth, e.g. FCM sender name)
+      if (auth?.currentUser) {
+        try {
+          await updateProfile(auth.currentUser, {
+            displayName: cleanName,
+            photoURL:    photoURL.trim() || null,
+          });
+        } catch (authErr) {
+          // Non-fatal — Firestore is the source of truth for us; log but don't block
+          console.warn('[Settings] updateProfile failed (non-fatal):', authErr.message);
+        }
+      }
+
+      // 3. Propagate to App state immediately — no refetch needed
       if (onProfileUpdated) onProfileUpdated(updates);
       setStatus({ type: 'success', text: 'Profile saved successfully!' });
     } catch (err) {
